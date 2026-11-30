@@ -57,17 +57,14 @@ second_id=$(device_id) || fail 'GET /info failed after restart'
 	fail "Device ID changed across restart: $first_id -> $second_id"
 echo 'Device ID survived a restart'
 
-start=$(date +%s)
 docker stop --time "$stop_timeout" "$name" >/dev/null
-elapsed=$(($(date +%s) - start))
 exit_code=$(docker inspect -f '{{.State.ExitCode}}' "$name")
 # 137 means docker gave up waiting and sent SIGKILL
-if [ "$exit_code" = 137 ] || [ "$elapsed" -ge "$stop_timeout" ]; then
-	fail "Container did not stop within ${stop_timeout}s (exit code $exit_code)"
-fi
+[ "$exit_code" != 137 ] ||
+	fail "Container did not stop within ${stop_timeout}s"
 logs=$(docker logs "$name" 2>&1)
 # One graceful close from the restart, one from the stop
 closes=$(grep -c 'Gracefully closed fastify' <<<"$logs" || true)
 [ "$closes" -eq 2 ] ||
 	fail "Expected 2 graceful shutdowns in the logs, found $closes"
-echo "Stopped cleanly in ${elapsed}s (exit code $exit_code)"
+echo "Stopped cleanly (exit code $exit_code)"

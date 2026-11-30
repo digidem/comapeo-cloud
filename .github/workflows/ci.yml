@@ -8,9 +8,10 @@ on:
 permissions:
   contents: read
 
+# Per PR, or per commit elsewhere, so runs on main are never dropped
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 # Job names are required checks in the branch ruleset; renaming one blocks
 # every PR until the ruleset is updated to match.
@@ -40,6 +41,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
