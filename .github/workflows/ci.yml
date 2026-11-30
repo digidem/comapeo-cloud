@@ -105,8 +105,8 @@ jobs:
           subject-name: ${{ env.CANDIDATE_REPO }}
           subject-digest: ${{ steps.index.outputs.digest }}
 
-  # Runs core's server e2e tests against the candidate deployed on Fly, where a
-  # release could follow: main, optic's release PRs, and manual runs.
+  # Runs core's server e2e tests against the candidate deployed on Fly. Release
+  # PRs need it to pass; on main it warns early when core main changes.
   e2e-fly:
     name: e2e (fly)
     needs: image
@@ -114,7 +114,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       # Not core's comapeo-cloud-test- prefix: core's cleanup can't see runs
       # here, so it would keep these apps forever. fly-cleanup.yml parses the
       # run id out of these names.
@@ -148,7 +147,6 @@ jobs:
         run: |
           npm ci
           npm install --no-save "$RUNNER_TEMP"/comapeo-cloud-*.tgz
-          npm run build --if-present
           git log -1 --format='Core main at %H %s'
       - name: Run core's server tests
         working-directory: core
@@ -156,6 +154,7 @@ jobs:
         timeout-minutes: 25
         shell: bash
         env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           REMOTE_TEST_SERVER: true
           DEBUG: mapeo:*
         run: |
@@ -167,6 +166,8 @@ jobs:
       - name: Save server logs and destroy Fly apps
         if: always()
         shell: bash
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
           mkdir -p "$RUNNER_TEMP/server-test-logs"
           apps=$(flyctl apps list --org digidem --json \

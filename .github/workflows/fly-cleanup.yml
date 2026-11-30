@@ -33,5 +33,5 @@ jobs:
               continue
             fi
             echo "Destroying $app"
-            flyctl apps destroy "$app" -y
+            flyctl apps destroy "$app" -y || echo "::warning::Couldn't destroy $app"
           done
