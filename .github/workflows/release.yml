@@ -27,10 +27,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 env:
   CANDIDATE_REPO: ghcr.io/digidem/comapeo-cloud-ci
   RELEASE_REPO: ghcr.io/digidem/comapeo-cloud
@@ -70,6 +66,10 @@ jobs:
       github.event.pull_request.user.login == 'optic-release-automation[bot]'
     runs-on: ubuntu-latest
     environment: release
+    # Job-level, so other PRs closing don't queue behind an approval wait
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     permissions:
       contents: write
       pull-requests: write
