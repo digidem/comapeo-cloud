@@ -1,0 +1,37 @@
+# Destroys Fly apps left behind by ci.yml's e2e (fly) job when a run was killed
+# before its own cleanup step ran.
+
+name: Fly cleanup
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master
+      - env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apps=$(flyctl apps list --org digidem --json \
+            | jq -r '.[].Name | select(startswith("comapeo-cloud-ci-"))')
+          for app in $apps; do
+            run_id=$(sed -nE 's/^comapeo-cloud-ci-([0-9]+)-.*/\1/p' <<<"$app")
+            status=$(gh run view "$run_id" --json status --jq .status || echo unknown)
+            if [ "$status" != completed ]; then
+              echo "Keeping $app (run $run_id is $status)"
+              continue
+            fi
+            echo "Destroying $app"
+            flyctl apps destroy "$app" -y
+          done
