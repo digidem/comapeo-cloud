@@ -15,7 +15,9 @@ concurrency:
 
 env:
   CANDIDATE_REPO: ghcr.io/digidem/comapeo-cloud-ci
-  HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  # release.yml looks up PR images as pr-<number>-<head sha>. Other runs use
+  # the event name, so a manual run can't overwrite a release PR's image.
+  CANDIDATE_TAG: ${{ github.event.pull_request && format('pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || format('{0}-{1}', github.event_name, github.sha) }}
   # Fork and Dependabot PRs get a read-only token, so they only build and test
   PUSH_CANDIDATE: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
 
@@ -52,8 +54,11 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
+      # The PR head, not the merge with main, so the image matches its tag;
+      # the ruleset requires PRs to be up to date, so the two have the same files
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       # No attestation manifests here: the image job attests the index instead
       - run: docker build --provenance=false --sbom=false --tag comapeo-cloud:ci .
@@ -63,7 +68,7 @@ jobs:
         if: env.PUSH_CANDIDATE == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          TAG: ${{ env.CANDIDATE_REPO }}:sha-${{ env.HEAD_SHA }}-${{ matrix.arch }}
+          TAG: ${{ env.CANDIDATE_REPO }}:${{ env.CANDIDATE_TAG }}-${{ matrix.arch }}
         run: |
           echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker tag comapeo-cloud:ci "$TAG"
@@ -87,7 +92,7 @@ jobs:
       - id: index
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          TAG: ${{ env.CANDIDATE_REPO }}:sha-${{ env.HEAD_SHA }}
+          TAG: ${{ env.CANDIDATE_REPO }}:${{ env.CANDIDATE_TAG }}
         run: |
           echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker buildx imagetools create --tag "$TAG" "$TAG-amd64" "$TAG-arm64"
@@ -98,4 +103,3 @@ jobs:
         with:
           subject-name: ${{ env.CANDIDATE_REPO }}
           subject-digest: ${{ steps.index.outputs.digest }}
-          push-to-registry: true
