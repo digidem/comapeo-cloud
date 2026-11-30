@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import test from 'node:test'
 import {
   setImmediate as nextLoop,
-  setTimeout as delay
+  setTimeout as delay,
 } from 'node:timers/promises'
 
 import { createTestServer, randomAddProjectBody } from './test-helpers.js'
@@ -68,7 +68,7 @@ test('server survives a sync client sending garbage instead of a handshake', asy
     Buffer.from(addProjectBody.projectKey, 'hex'),
   )
   await server.inject({ method: 'PUT', url: '/projects', body: addProjectBody })
-    /** @type {unknown[]} */
+  /** @type {unknown[]} */
   const unhandledRejections = []
   /** @param {unknown} err */
   const onUnhandledRejection = (err) => unhandledRejections.push(err)
@@ -98,7 +98,7 @@ test('sync endpoint closes a client that goes silent', async (t) => {
     Buffer.from(addProjectBody.projectKey, 'hex'),
   )
   await server.inject({ method: 'PUT', url: '/projects', body: addProjectBody })
-  
+
   const serverAddress = await server.listen()
   const url = serverAddress.replace(/^http/u, 'ws') + '/sync/' + projectPublicId
 
