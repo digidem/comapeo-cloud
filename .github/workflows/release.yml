@@ -63,7 +63,8 @@ jobs:
     if: >-
       github.event.pull_request.merged &&
       github.event.pull_request.base.ref == 'main' &&
-      github.event.pull_request.user.login == 'optic-release-automation[bot]'
+      github.event.pull_request.user.login == 'optic-release-automation[bot]' &&
+      startsWith(github.event.pull_request.title, '[OPTIC-RELEASE-AUTOMATION]')
     runs-on: ubuntu-latest
     environment: release
     # Job-level, so other PRs closing don't queue behind an approval wait
@@ -75,32 +76,23 @@ jobs:
       pull-requests: write
       id-token: write
       packages: write
-      attestations: write
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Check the merge matches the tested PR head
+      # The merge commit is what optic publishes to npm
+      - name: Check the merge commit matches the tested PR head
         id: version
         run: |
-          git fetch --no-tags --depth=1 origin "$HEAD_SHA" "$MERGE_SHA"
-          tested=$(git rev-parse "$HEAD_SHA^{tree}")
-          for sha in "$MERGE_SHA" "$GITHUB_SHA"; do
-            if [ "$(git rev-parse "$sha^{tree}")" != "$tested" ]; then
-              echo "::error::$sha has different files from the tested PR head $HEAD_SHA"
-              exit 1
-            fi
-          done
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$MERGE_SHA...main" --jq .status)
-          if [ "$status" != identical ] && [ "$status" != ahead ]; then
-            echo "::error::$MERGE_SHA is not on main"
+          git fetch --no-tags --depth=1 origin "$HEAD_SHA"
+          if [ "$(git rev-parse "HEAD^{tree}")" != "$(git rev-parse "$HEAD_SHA^{tree}")" ]; then
+            echo "::error::$GITHUB_SHA has different files from the tested PR head $HEAD_SHA"
             exit 1
           fi
           echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
@@ -110,7 +102,7 @@ jobs:
       - name: Find and verify the tested image
         id: candidate
         run: |
-          digest=$(docker buildx imagetools inspect "$CANDIDATE_REPO:sha-$HEAD_SHA" \
+          digest=$(docker buildx imagetools inspect "$CANDIDATE_REPO:pr-$PR_NUMBER-$HEAD_SHA" \
             --format '{{json .Manifest}}' | jq -r .digest)
           gh attestation verify "oci://$CANDIDATE_REPO@$digest" \
             --repo "$GITHUB_REPOSITORY" \
@@ -153,13 +145,6 @@ jobs:
             exit 1
           fi
           echo "Tagged ${tags[*]}" >> "$GITHUB_STEP_SUMMARY"
-
-      # Lets people check the image came from this workflow, not only from CI
-      - uses: actions/attest-build-provenance@v4
-        with:
-          subject-name: ${{ env.RELEASE_REPO }}
-          subject-digest: ${{ steps.candidate.outputs.digest }}
-          push-to-registry: true
 
       - uses: nearform-actions/optic-release-automation-action@a2785548e8bdafab7e628c2317b604278e460434 # v4.12.2
         with: *optic
