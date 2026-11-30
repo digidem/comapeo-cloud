@@ -2,9 +2,7 @@
 # runtime. Base images are pinned by digest; Dependabot keeps them current.
 
 FROM node:20.20.2-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5 AS build
-RUN apt-get update \
-	&& apt-get install -y --no-install-recommends dumb-init \
-	&& rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends dumb-init
 WORKDIR /usr/src/app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev

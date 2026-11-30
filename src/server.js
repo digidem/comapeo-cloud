@@ -103,7 +103,8 @@ fastify.register(comapeoServer, {
   clientMigrationsFolder,
 })
 
-fastify.get('/healthcheck', async () => {})
+// Polled every 30s by Docker and Fly, so don't log each request
+fastify.get('/healthcheck', { logLevel: 'silent' }, async () => {})
 
 try {
   await fastify.listen({ port: config.PORT, host: '0.0.0.0' })
