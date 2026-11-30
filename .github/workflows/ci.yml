@@ -1,22 +1,48 @@
-name: npm test
+name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Job names are required checks in the branch ruleset; renaming one blocks
+# every PR until the ruleset is updated to match.
 jobs:
-  build:
+  test:
+    name: test
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node: [18, 20]
-    name: Node ${{ matrix.node }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: ${{ matrix.node }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
       - run: npm ci
       - run: npm test
+
+  docker:
+    name: docker (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: docker build --tag comapeo-cloud:ci .
+      - run: .github/scripts/smoke-test-image.sh comapeo-cloud:ci
