@@ -13,6 +13,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
+env:
+  CANDIDATE_REPO: ghcr.io/digidem/comapeo-cloud-ci
+  # release.yml looks up PR images as pr-<number>-<head sha>. Other runs use
+  # the event name, so a manual run can't overwrite a release PR's image.
+  CANDIDATE_TAG: ${{ github.event.pull_request && format('pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || format('{0}-{1}', github.event_name, github.sha) }}
+  # Fork and Dependabot PRs get a read-only token, so they only build and test
+  PUSH_CANDIDATE: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
+
 # Job names are required checks in the branch ruleset; renaming one blocks
 # every PR until the ruleset is updated to match.
 jobs:
@@ -32,6 +40,9 @@ jobs:
 
   docker:
     name: docker (${{ matrix.arch }})
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -43,8 +54,52 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
+      # The PR head, not the merge with main, so the image matches its tag;
+      # the ruleset requires PRs to be up to date, so the two have the same files
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - run: docker build --tag comapeo-cloud:ci .
+      # No attestation manifests here: the image job attests the index instead
+      - run: docker build --provenance=false --sbom=false --tag comapeo-cloud:ci .
       - run: .github/scripts/smoke-test-image.sh comapeo-cloud:ci
+      # Pushes the image that was just tested, not a rebuild
+      - name: Push candidate
+        if: env.PUSH_CANDIDATE == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ env.CANDIDATE_REPO }}:${{ env.CANDIDATE_TAG }}-${{ matrix.arch }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag comapeo-cloud:ci "$TAG"
+          docker push "$TAG"
+
+  # Joins the tested per-architecture images into one multi-architecture image.
+  # release.yml publishes this image, by digest, once a release PR merges.
+  image:
+    name: image
+    needs: docker
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.index.outputs.digest }}
+    steps:
+      - id: index
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ env.CANDIDATE_REPO }}:${{ env.CANDIDATE_TAG }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create --tag "$TAG" "$TAG-amd64" "$TAG-arm64"
+          digest=$(docker buildx imagetools inspect "$TAG" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "$TAG@$digest" >> "$GITHUB_STEP_SUMMARY"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.CANDIDATE_REPO }}
+          subject-digest: ${{ steps.index.outputs.digest }}
