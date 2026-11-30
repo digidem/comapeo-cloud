@@ -1,3 +1,7 @@
+# Releases with optic: a manual run opens a release PR, and merging that PR
+# publishes the npm package and the Docker image at the same version, after a
+# reviewer approves the `release` environment.
+
 name: release
 
 on:
@@ -20,17 +24,32 @@ on:
   pull_request:
     types: [closed]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CANDIDATE_REPO: ghcr.io/digidem/comapeo-cloud-ci
+  RELEASE_REPO: ghcr.io/digidem/comapeo-cloud
+
 jobs:
-  release:
+  # Opens the release PR, or deletes its branch and draft release when it is
+  # closed without merging. Neither publishes anything.
+  prepare:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.merged &&
+      github.event.pull_request.user.login == 'optic-release-automation[bot]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      issues: write
       pull-requests: write
-      id-token: write
     steps:
       - uses: nearform-actions/optic-release-automation-action@a2785548e8bdafab7e628c2317b604278e460434 # v4.12.2
-        with:
+        with: &optic
           commit-message: 'Release {version}'
           sync-semver-tags: false
           access: 'public'
@@ -39,8 +58,108 @@ jobs:
           semver: ${{ github.event.inputs.semver }}
           # Prereleases are published under the `next` npm dist-tag
           npm-tag: ${{ startsWith(github.event.inputs.semver, 'pre') && 'next' || 'latest' }}
-          # Don't notify linked issues
           notify-linked-issues: false
           publish-mode: oidc
           build-command: |
             npm ci
+
+  publish:
+    if: >-
+      github.event.pull_request.merged &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.user.login == 'optic-release-automation[bot]'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+      packages: write
+      attestations: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check the merge matches the tested PR head
+        id: version
+        run: |
+          git fetch --no-tags --depth=1 origin "$HEAD_SHA" "$MERGE_SHA"
+          tested=$(git rev-parse "$HEAD_SHA^{tree}")
+          for sha in "$MERGE_SHA" "$GITHUB_SHA"; do
+            if [ "$(git rev-parse "$sha^{tree}")" != "$tested" ]; then
+              echo "::error::$sha has different files from the tested PR head $HEAD_SHA"
+              exit 1
+            fi
+          done
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$MERGE_SHA...main" --jq .status)
+          if [ "$status" != identical ] && [ "$status" != ahead ]; then
+            echo "::error::$MERGE_SHA is not on main"
+            exit 1
+          fi
+          echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+
+      # The image must come from a successful ci.yml run on this PR's head,
+      # including the Fly e2e tests
+      - name: Find and verify the tested image
+        id: candidate
+        run: |
+          digest=$(docker buildx imagetools inspect "$CANDIDATE_REPO:sha-$HEAD_SHA" \
+            --format '{{json .Manifest}}' | jq -r .digest)
+          gh attestation verify "oci://$CANDIDATE_REPO@$digest" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+            --source-ref "refs/pull/$PR_NUMBER/merge" \
+            --format json > "$RUNNER_TEMP/attestation.json"
+          run_id=$(jq -r '.[0].verificationResult.statement.predicate.runDetails.metadata.invocationId' \
+            "$RUNNER_TEMP/attestation.json" | sed -nE 's|.*/actions/runs/([0-9]+)/.*|\1|p')
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" \
+            --jq '"\(.head_sha) \(.event) \(.conclusion)"')
+          e2e=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?filter=latest" \
+            --jq '.jobs[] | select(.name == "e2e (fly)") | .conclusion')
+          if [ "$run" != "$HEAD_SHA pull_request success" ] || [ "$e2e" != success ]; then
+            echo "::error::CI run $run_id is not a passing run on $HEAD_SHA (got: $run, e2e: $e2e)"
+            exit 1
+          fi
+          echo "Publishing $CANDIDATE_REPO@$digest, tested in run $run_id" >> "$GITHUB_STEP_SUMMARY"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      # Tags go first because they are the only step that can be undone
+      - name: Publish the image
+        env:
+          DIGEST: ${{ steps.candidate.outputs.digest }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if [[ $VERSION == *-* ]]; then
+            tags=("$VERSION" next)
+          else
+            IFS=. read -r major minor _ <<<"$VERSION"
+            tags=("$VERSION" "$major.$minor" "$major" latest)
+          fi
+          args=()
+          for tag in "${tags[@]}"; do args+=(--tag "$RELEASE_REPO:$tag"); done
+          docker buildx imagetools create "${args[@]}" "$CANDIDATE_REPO@$DIGEST"
+          published=$(docker buildx imagetools inspect "$RELEASE_REPO:$VERSION" \
+            --format '{{json .Manifest}}' | jq -r .digest)
+          if [ "$published" != "$DIGEST" ]; then
+            echo "::error::Published digest $published differs from the tested $DIGEST"
+            exit 1
+          fi
+          echo "Tagged ${tags[*]}" >> "$GITHUB_STEP_SUMMARY"
+
+      # Lets people check the image came from this workflow, not only from CI
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.RELEASE_REPO }}
+          subject-digest: ${{ steps.candidate.outputs.digest }}
+          push-to-registry: true
+
+      - uses: nearform-actions/optic-release-automation-action@a2785548e8bdafab7e628c2317b604278e460434 # v4.12.2
+        with: *optic
