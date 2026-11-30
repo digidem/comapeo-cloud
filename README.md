@@ -9,7 +9,16 @@ CoMapeo Cloud is distributed as a Docker image, `ghcr.io/digidem/comapeo-cloud`,
 > [!NOTE]
 > Images up to 0.4.0 were published on Docker Hub as `communityfirst/comapeo-cloud`. Newer releases are only published to GitHub's container registry. To move, replace `communityfirst/comapeo-cloud` with `ghcr.io/digidem/comapeo-cloud` wherever you pull the image; the data directory is unchanged.
 
-### Using Docker
+### What a deployment needs
+
+CoMapeo Cloud runs anywhere that can run a container. Whatever the platform, it needs:
+
+- the image, pinned to a version tag;
+- the container's port 8080 exposed over HTTPS, with websocket support (see [HTTPS and reverse proxies](#https-and-reverse-proxies));
+- persistent storage mounted at `/usr/src/app/data`, or wherever `STORAGE_DIR` points, which must survive restarts and upgrades (see [Data and backups](#data-and-backups));
+- `SERVER_BEARER_TOKEN` set to a long random secret, plus any other settings from [Configuration](#configuration).
+
+### Example: Docker
 
 ```sh
 docker run -d \
@@ -17,12 +26,36 @@ docker run -d \
   -p 8080:8080 \
   -e SERVER_BEARER_TOKEN=<your-secret-token> \
   -v /path/to/data:/usr/src/app/data \
-  ghcr.io/digidem/comapeo-cloud:latest
+  ghcr.io/digidem/comapeo-cloud:<version>
 ```
 
 The server listens on port 8080 inside the container and keeps all its data in `/usr/src/app/data`. It runs as the unprivileged `node` user (user ID 1000), so a host directory mounted there must be writable by that user, for example with `chown 1000:1000 /path/to/data`. Releases after 0.4.0 also work with a named Docker volume at that path; in 0.4.0 a named volume fails with a permission error.
 
 You can also build the image yourself from the [`Dockerfile`](./Dockerfile).
+
+### Example: CapRover
+
+1. Create an app, and under HTTP Settings enable HTTPS and websocket support.
+2. Under App Configs, set the container HTTP port to 8080, add `/usr/src/app/data` as a persistent directory, and add `SERVER_BEARER_TOKEN` and any other environment variables.
+3. Under Deployment, deploy with the image name `ghcr.io/digidem/comapeo-cloud:<version>`. To upgrade, deploy the new version's image name.
+
+### Example: fly.io
+
+[`fly.toml`](./fly.toml) in this repository stores data on a Fly volume and lets the machine sleep when idle. With [flyctl](https://fly.io/docs/flyctl/install/) installed:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/digidem/comapeo-cloud/main/fly.toml
+flyctl apps create <your-app-name>
+flyctl secrets set SERVER_BEARER_TOKEN=<your-secret> --app <your-app-name>
+flyctl deploy --app <your-app-name> --image ghcr.io/digidem/comapeo-cloud:<version> -e ALLOWED_PROJECTS=10
+```
+
+Change `primary_region` in `fly.toml` first if you want a region nearer your users. The server is then at `https://<your-app-name>.fly.dev`. Always pass `--image`: without it, flyctl builds from a `Dockerfile` in the current directory instead of using a released image.
+
+To delete the app, run `flyctl apps destroy <your-app-name>`.
+
+> [!WARNING]
+> Deleting the app permanently deletes its data. Projects that added the server will no longer be able to sync with it.
 
 ### Configuration
 
@@ -61,33 +94,6 @@ Releases after 0.4.0 are built by this repository's automated build and carry a 
 
 ```sh
 gh attestation verify oci://ghcr.io/digidem/comapeo-cloud:<version> --repo digidem/comapeo-cloud
-```
-
-### Deploying with fly.io
-
-CoMapeo Cloud can be deployed on [fly.io](https://fly.io) using the [`fly.toml`](./fly.toml) in this repository, which stores data on a Fly volume and lets the machine sleep when idle.
-
-1. Install the flyctl CLI tool by following the instructions [here](https://fly.io/docs/getting-started/installing-flyctl/).
-2. Clone this repository, or download `fly.toml`, and run the remaining commands from that directory. Change `primary_region` in `fly.toml` if you want a region nearer your users.
-3. Create a new app on fly.io by running `flyctl apps create`, and take a note of the app name.
-4. Set the `SERVER_BEARER_TOKEN` secret:
-   ```sh
-   flyctl secrets set SERVER_BEARER_TOKEN=<your-secret> --app <your-app-name>
-   ```
-5. Deploy the released image, optionally setting other environment variables such as `ALLOWED_PROJECTS`:
-   ```sh
-   flyctl deploy --app <your-app-name> --image ghcr.io/digidem/comapeo-cloud:latest -e ALLOWED_PROJECTS=10
-   ```
-   Without `--image`, flyctl builds from the `Dockerfile` in your checkout, which may contain unreleased changes.
-6. The app should now be running on fly.io. You can access it at `https://<your-app-name>.fly.dev`.
-
-To destroy the app (delete all data and project invites), run:
-
-> [!WARNING]
-> This action is irreversible and will permanently delete all data associated with the app, and projects that have already added the server will no longer be able to sync with it.
-
-```sh
-flyctl apps destroy <your-app-name>
 ```
 
 ## Development
