@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -103,3 +104,82 @@ jobs:
         with:
           subject-name: ${{ env.CANDIDATE_REPO }}
           subject-digest: ${{ steps.index.outputs.digest }}
+
+  # Runs core's server e2e tests against the candidate deployed on Fly. Release
+  # PRs need it to pass; on main it warns early when core main changes.
+  e2e-fly:
+    name: e2e (fly)
+    needs: image
+    if: github.event_name != 'pull_request' || (startsWith(github.head_ref, 'release/') && github.event.pull_request.user.login == 'optic-release-automation[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Not core's comapeo-cloud-test- prefix: core's cleanup can't see runs
+      # here, so it would keep these apps forever. fly-cleanup.yml parses the
+      # run id out of these names.
+      FLY_APP_PREFIX: comapeo-cloud-ci-${{ github.run_id }}-${{ github.run_attempt }}-
+      REMOTE_SERVER_IMAGE: ghcr.io/digidem/comapeo-cloud-ci@${{ needs.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: cloud
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: digidem/comapeo-core
+          ref: main
+          path: core
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: core/.nvmrc
+          cache: npm
+          cache-dependency-path: core/package-lock.json
+      - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master
+      - name: Pack the candidate npm package
+        working-directory: cloud
+        run: |
+          npm ci --ignore-scripts
+          npm pack --pack-destination "$RUNNER_TEMP"
+      # The in-process tests in the same file use the candidate package
+      - name: Install core with the candidate package
+        working-directory: core
+        run: |
+          npm ci
+          npm install --no-save "$RUNNER_TEMP"/comapeo-cloud-*.tgz
+          git log -1 --format='Core main at %H %s'
+      - name: Run core's server tests
+        working-directory: core
+        # A step timeout, unlike the job timeout, still lets the steps below run
+        timeout-minutes: 25
+        shell: bash
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          REMOTE_TEST_SERVER: true
+          DEBUG: mapeo:*
+        run: |
+          mkdir -p "$RUNNER_TEMP/server-test-logs"
+          # Full debug output goes to the log artifact; the job log keeps the rest
+          node --test --test-force-exit ./test-e2e/server.js 2>&1 \
+            | tee "$RUNNER_TEMP/server-test-logs/client.log" \
+            | grep --line-buffered -vE '^\s*# \S+ mapeo:'
+      - name: Save server logs and destroy Fly apps
+        if: always()
+        shell: bash
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/server-test-logs"
+          apps=$(flyctl apps list --org digidem --json \
+            | jq -r --arg p "$FLY_APP_PREFIX" '.[].Name | select(startswith($p))')
+          for app in $apps; do
+            flyctl logs --app "$app" --no-tail > "$RUNNER_TEMP/server-test-logs/$app.log" || true
+            flyctl apps destroy "$app" -y || true
+          done
+      - name: Upload logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: server-test-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/server-test-logs
+          if-no-files-found: ignore
