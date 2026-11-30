@@ -18,7 +18,7 @@ This also installs a pre-commit hook that runs ESLint and Prettier on staged fil
 SERVER_BEARER_TOKEN=dev-token npm start
 ```
 
-The server listens on port 8080 and stores its data in `./data`. The environment variables are listed in the README and defined in `src/server.js`; they can also be put in a `.env` file in the working directory. Neither `.env` nor `data/` is in `.gitignore`, so take care not to commit them.
+The server listens on port 8080 and stores its data in `./data`. The environment variables are listed in the README and defined in `src/server.js`; they can also be put in a `.env` file in the working directory.
 
 `GET /healthcheck` returns 200 once the server is up, and `GET /info` returns its name and device ID.
 

@@ -2,3 +2,5 @@
 /*.tsbuildinfo
 
 /dist/
+/data/
+.env

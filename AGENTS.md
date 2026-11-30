@@ -9,7 +9,7 @@ Use the Node version in `.nvmrc`.
 - `npm test` runs Prettier, ESLint, the TypeScript check and the node tests in parallel. Run it before committing.
 - `node --test test/<file>.js` runs one test file.
 - `npm run format` fixes formatting. `npm run lint` covers ESLint and TypeScript only.
-- `npm start` runs the server; it needs `SERVER_BEARER_TOKEN` set. It writes to `./data`, which is not in `.gitignore`: stage files by name.
+- `npm start` runs the server; it needs `SERVER_BEARER_TOKEN` set. It writes to `./data`, which is gitignored along with `.env`.
 - `docker build --tag comapeo-cloud:ci . && .github/scripts/smoke-test-image.sh comapeo-cloud:ci` builds the image and smoke-tests it. Run it after changing the `Dockerfile`, `.dockerignore`, `src/server.js` or production dependencies.
 
 ## Layout

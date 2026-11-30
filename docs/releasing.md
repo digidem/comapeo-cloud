@@ -11,7 +11,7 @@ A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the 
    gh workflow run release.yml --ref main -f semver=minor
    ```
 
-   `auto` picks the bump from the Conventional Commit titles since the last release. A breaking change makes it pick `major`, which from a 0.x version means 1.0.0, so until 1.0.0 is intended choose the bump yourself. Optic bumps the version in `package.json`, pushes a `release/v<version>` branch, creates a draft GitHub release with generated notes, and opens a pull request titled `[OPTIC-RELEASE-AUTOMATION] release/v<version>`.
+   `auto` picks the bump from the Conventional Commit titles since the last release. A breaking change makes it pick `major`. Optic bumps the version in `package.json`, pushes a `release/v<version>` branch, creates a draft GitHub release with generated notes, and opens a pull request titled `[OPTIC-RELEASE-AUTOMATION] release/v<version>`.
 
 3. Wait for CI on the release pull request. This is the one kind of pull request that runs `e2e (fly)`, so it takes longer than usual. If `main` moves in the meantime, update the branch; CI runs again on the new head.
 4. Read the draft release notes and edit them if needed. Leave the pull request's title and description alone: optic reads both when publishing, and the publish job only runs while the title keeps its prefix.
@@ -90,4 +90,4 @@ These live in settings, not in the code, and the workflows fail in unhelpful way
 - the optic GitHub app, which opens the release pull request;
 - both container packages being public, so that Fly and self-hosters can pull them.
 
-The remaining work on this flow, including client compatibility tests and the Node and dependency upgrades planned before 1.0.0, is tracked in [#102](https://github.com/digidem/comapeo-cloud/issues/102).
+The remaining work on this flow, including client compatibility tests and the planned Node and dependency upgrades, is tracked in [#102](https://github.com/digidem/comapeo-cloud/issues/102).
