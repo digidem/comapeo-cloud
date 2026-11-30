@@ -1,3 +1,7 @@
+# Releases with optic: a manual run opens a release PR, and merging that PR
+# publishes the npm package and the Docker image at the same version, after a
+# reviewer approves the `release` environment.
+
 name: release
 
 on:
@@ -20,27 +24,98 @@ on:
   pull_request:
     types: [closed]
 
+permissions:
+  contents: read
+
+env:
+  CANDIDATE_REPO: ghcr.io/digidem/comapeo-cloud-ci
+  RELEASE_REPO: ghcr.io/digidem/comapeo-cloud
+
 jobs:
-  release:
+  prepare:
+    name: Open the release PR, or tidy up one closed without merging
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.merged &&
+      github.event.pull_request.user.login == 'optic-release-automation[bot]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      issues: write
       pull-requests: write
-      id-token: write
     steps:
-      - uses: nearform-actions/optic-release-automation-action@a2785548e8bdafab7e628c2317b604278e460434 # v4.12.2
-        with:
+      - uses: nearform-actions/optic-release-automation-action@212ac6a8d5c859eb7683ddb3dbbbd52a6084f30c # v4.13.0
+        with: &optic
           commit-message: 'Release {version}'
           sync-semver-tags: false
           access: 'public'
-          # This prefix is added before the prerelease number, e.g. `v3.0.0-next.0`
+          # Prereleases are versioned like `v3.0.0-next.0` and go to the `next` npm dist-tag
           prerelease-prefix: 'next'
           semver: ${{ github.event.inputs.semver }}
-          # Prereleases are published under the `next` npm dist-tag
           npm-tag: ${{ startsWith(github.event.inputs.semver, 'pre') && 'next' || 'latest' }}
-          # Don't notify linked issues
           notify-linked-issues: false
           publish-mode: oidc
-          build-command: |
-            npm ci
+          # `npm publish` builds the package in `prepack`, which needs the dev dependencies
+          build-command: npm ci
+
+  publish:
+    name: Publish the merged release PR
+    # Optic skips without failing on any other author or title, which would
+    # leave the image published without the npm package
+    if: >-
+      github.event.pull_request.merged &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.user.login == 'optic-release-automation[bot]' &&
+      startsWith(github.event.pull_request.title, '[OPTIC-RELEASE-AUTOMATION]')
+    runs-on: ubuntu-latest
+    environment: release
+    # Job-level, so other PRs closing don't queue behind an approval wait
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+      packages: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Optic publishes the merge commit to npm, but CI tested the PR head
+      - name: Check the merge commit has the same files as the tested PR head
+        run: |
+          git fetch --no-tags --depth=1 origin "$HEAD_SHA"
+          git diff --exit-code --stat HEAD "$HEAD_SHA"
+
+      - name: Find the image CI tested for the PR head
+        id: image
+        run: |
+          digest=$(.github/scripts/tested-image.sh "$CANDIDATE_REPO:pr-$PR_NUMBER-$HEAD_SHA" "$PR_NUMBER" "$HEAD_SHA")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      # Before npm, because a tag can be moved back and an npm version can't be reused
+      - name: Tag the tested image as the release
+        env:
+          TESTED_IMAGE: ${{ env.CANDIDATE_REPO }}@${{ steps.image.outputs.digest }}
+        run: |
+          version=$(jq -r .version package.json)
+          if [[ $version == *-* ]]; then
+            tags=("$version" next)
+          else
+            tags=("$version" "${version%.*}" "${version%%.*}" latest)
+          fi
+          args=()
+          for tag in "${tags[@]}"; do args+=(--tag "$RELEASE_REPO:$tag"); done
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create "${args[@]}" "$TESTED_IMAGE"
+          echo "Published $TESTED_IMAGE as ${tags[*]}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish to npm and publish the GitHub release
+        uses: nearform-actions/optic-release-automation-action@212ac6a8d5c859eb7683ddb3dbbbd52a6084f30c # v4.13.0
+        with: *optic

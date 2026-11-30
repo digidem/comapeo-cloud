@@ -4,7 +4,10 @@ A self-hosted cloud server for CoMapeo.
 
 ## Deploying CoMapeo Cloud
 
-CoMapeo Cloud can be deployed using Docker. The official Docker image is available on Docker Hub at `communityfirst/comapeo-cloud`.
+CoMapeo Cloud can be deployed using Docker. The official image is `ghcr.io/digidem/comapeo-cloud`, for `linux/amd64` and `linux/arm64`. Tags follow the release version, for example `1.2.3`, `1.2`, `1` and `latest`. Prereleases are tagged with their version and `next`.
+
+> [!NOTE]
+> Images up to 0.4.0 were published on Docker Hub as `communityfirst/comapeo-cloud`. Newer releases are only published to GitHub's container registry. To move, replace `communityfirst/comapeo-cloud` with `ghcr.io/digidem/comapeo-cloud` wherever you pull the image; the data directory is unchanged.
 
 ### Using Docker
 
@@ -15,7 +18,13 @@ docker run -d \
   -p 8080:8080 \
   -e SERVER_BEARER_TOKEN=<your-secret-token> \
   -v /path/to/data:/usr/src/app/data \
-  communityfirst/comapeo-cloud:latest
+  ghcr.io/digidem/comapeo-cloud:latest
+```
+
+To check that an image was built by this repository's CI, run:
+
+```sh
+gh attestation verify oci://ghcr.io/digidem/comapeo-cloud:<version> --repo digidem/comapeo-cloud
 ```
 
 Or use the [`Dockerfile`](./Dockerfile) to build a Docker image.
