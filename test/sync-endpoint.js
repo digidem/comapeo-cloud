@@ -39,7 +39,7 @@ test('sync endpoint is available after adding a project', async (t) => {
   })
 
   await t.test('sync endpoint available', async (t) => {
-    const ws = await server.injectWS('/sync/' + projectPublicId)
+    const ws = await connectSync(server, projectPublicId)
     t.after(() => ws.terminate())
     assert.equal(ws.readyState, ws.OPEN, 'websocket is open')
   })
@@ -75,7 +75,8 @@ test('server survives a sync client sending garbage instead of a handshake', asy
   process.on('unhandledRejection', onUnhandledRejection)
   t.after(() => process.off('unhandledRejection', onUnhandledRejection))
 
-  const ws = await server.injectWS('/sync/' + projectPublicId)
+  const ws = await connectSync(server, projectPublicId)
+  t.after(() => ws.terminate())
   // 3-byte frame length prefix followed by a garbage handshake message. An
   // unframed payload would just be buffered while the server waits for more.
   const garbage = Buffer.concat([Buffer.from([64, 0, 0]), randomBytes(64)])
@@ -119,3 +120,19 @@ test('sync endpoint closes a client that goes silent', async (t) => {
   await delay(timeoutMs * 2)
   assert.equal(chattyClient.readyState, WebSocket.OPEN)
 })
+
+/**
+ * A real connection rather than `injectWS`, which @fastify/websocket 10 builds
+ * with headers that ws 8.23.1 and later reject.
+ *
+ * @param {import('fastify').FastifyInstance} server
+ * @param {string} projectPublicId
+ */
+async function connectSync(server, projectPublicId) {
+  const serverAddress = await server.listen()
+  const ws = new WebSocket(
+    serverAddress.replace(/^http/u, 'ws') + '/sync/' + projectPublicId,
+  )
+  await once(ws, 'open')
+  return ws
+}
