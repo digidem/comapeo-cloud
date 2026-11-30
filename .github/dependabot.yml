@@ -1,0 +1,46 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # Let new releases age a week before proposing them
+    cooldown:
+      default-days: 7
+    ignore:
+      # Tracks the Node version we run on; bump it together with engines.node
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+    groups:
+      dependencies:
+        dependency-type: production
+        update-types: [minor, patch]
+        # Each core release gets its own PR and review
+        exclude-patterns: ['@comapeo/core']
+      dev-dependencies:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # Node major upgrades are deliberate, with engines and CI changed together
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+    groups:
+      base-images:
+        patterns: ['*']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
