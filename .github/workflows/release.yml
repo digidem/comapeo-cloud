@@ -32,9 +32,8 @@ env:
   RELEASE_REPO: ghcr.io/digidem/comapeo-cloud
 
 jobs:
-  # Opens the release PR, or deletes its branch and draft release when it is
-  # closed without merging. Neither publishes anything.
   prepare:
+    name: Open the release PR, or tidy up one closed without merging
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (!github.event.pull_request.merged &&
@@ -49,17 +48,19 @@ jobs:
           commit-message: 'Release {version}'
           sync-semver-tags: false
           access: 'public'
-          # This prefix is added before the prerelease number, e.g. `v3.0.0-next.0`
+          # Prereleases are versioned like `v3.0.0-next.0` and go to the `next` npm dist-tag
           prerelease-prefix: 'next'
           semver: ${{ github.event.inputs.semver }}
-          # Prereleases are published under the `next` npm dist-tag
           npm-tag: ${{ startsWith(github.event.inputs.semver, 'pre') && 'next' || 'latest' }}
           notify-linked-issues: false
           publish-mode: oidc
-          build-command: |
-            npm ci
+          # `npm publish` builds the package in `prepack`, which needs the dev dependencies
+          build-command: npm ci
 
   publish:
+    name: Publish the merged release PR
+    # Optic skips without failing on any other author or title, which would
+    # leave the image published without the npm package
     if: >-
       github.event.pull_request.merged &&
       github.event.pull_request.base.ref == 'main' &&
@@ -86,65 +87,35 @@ jobs:
         with:
           persist-credentials: false
 
-      # The merge commit is what optic publishes to npm
-      - name: Check the merge commit matches the tested PR head
-        id: version
+      # Optic publishes the merge commit to npm, but CI tested the PR head
+      - name: Check the merge commit has the same files as the tested PR head
         run: |
           git fetch --no-tags --depth=1 origin "$HEAD_SHA"
-          if [ "$(git rev-parse "HEAD^{tree}")" != "$(git rev-parse "$HEAD_SHA^{tree}")" ]; then
-            echo "::error::$GITHUB_SHA has different files from the tested PR head $HEAD_SHA"
-            exit 1
-          fi
-          echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+          git diff --exit-code --stat HEAD "$HEAD_SHA"
 
-      # The image must come from a successful ci.yml run on this PR's head,
-      # including the Fly e2e tests
-      - name: Find and verify the tested image
-        id: candidate
+      - name: Find the image CI tested for the PR head
+        id: image
         run: |
-          digest=$(docker buildx imagetools inspect "$CANDIDATE_REPO:pr-$PR_NUMBER-$HEAD_SHA" \
-            --format '{{json .Manifest}}' | jq -r .digest)
-          gh attestation verify "oci://$CANDIDATE_REPO@$digest" \
-            --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
-            --source-ref "refs/pull/$PR_NUMBER/merge" \
-            --format json > "$RUNNER_TEMP/attestation.json"
-          run_id=$(jq -r '.[0].verificationResult.statement.predicate.runDetails.metadata.invocationId' \
-            "$RUNNER_TEMP/attestation.json" | sed -nE 's|.*/actions/runs/([0-9]+)/.*|\1|p')
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" \
-            --jq '"\(.head_sha) \(.event) \(.conclusion)"')
-          e2e=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?filter=latest" \
-            --jq '.jobs[] | select(.name == "e2e (fly)") | .conclusion')
-          if [ "$run" != "$HEAD_SHA pull_request success" ] || [ "$e2e" != success ]; then
-            echo "::error::CI run $run_id is not a passing run on $HEAD_SHA (got: $run, e2e: $e2e)"
-            exit 1
-          fi
-          echo "Publishing $CANDIDATE_REPO@$digest, tested in run $run_id" >> "$GITHUB_STEP_SUMMARY"
+          digest=$(.github/scripts/tested-image.sh "$CANDIDATE_REPO:pr-$PR_NUMBER-$HEAD_SHA" "$PR_NUMBER" "$HEAD_SHA")
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-      # Tags go first because they are the only step that can be undone
-      - name: Publish the image
+      # Before npm, because a tag can be moved back and an npm version can't be reused
+      - name: Tag the tested image as the release
         env:
-          DIGEST: ${{ steps.candidate.outputs.digest }}
-          VERSION: ${{ steps.version.outputs.version }}
+          TESTED_IMAGE: ${{ env.CANDIDATE_REPO }}@${{ steps.image.outputs.digest }}
         run: |
-          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          if [[ $VERSION == *-* ]]; then
-            tags=("$VERSION" next)
+          version=$(jq -r .version package.json)
+          if [[ $version == *-* ]]; then
+            tags=("$version" next)
           else
-            IFS=. read -r major minor _ <<<"$VERSION"
-            tags=("$VERSION" "$major.$minor" "$major" latest)
+            tags=("$version" "${version%.*}" "${version%%.*}" latest)
           fi
           args=()
           for tag in "${tags[@]}"; do args+=(--tag "$RELEASE_REPO:$tag"); done
-          docker buildx imagetools create "${args[@]}" "$CANDIDATE_REPO@$DIGEST"
-          published=$(docker buildx imagetools inspect "$RELEASE_REPO:$VERSION" \
-            --format '{{json .Manifest}}' | jq -r .digest)
-          if [ "$published" != "$DIGEST" ]; then
-            echo "::error::Published digest $published differs from the tested $DIGEST"
-            exit 1
-          fi
-          echo "Tagged ${tags[*]}" >> "$GITHUB_STEP_SUMMARY"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create "${args[@]}" "$TESTED_IMAGE"
+          echo "Published $TESTED_IMAGE as ${tags[*]}" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: nearform-actions/optic-release-automation-action@212ac6a8d5c859eb7683ddb3dbbbd52a6084f30c # v4.13.0
+      - name: Publish to npm and publish the GitHub release
+        uses: nearform-actions/optic-release-automation-action@212ac6a8d5c859eb7683ddb3dbbbd52a6084f30c # v4.13.0
         with: *optic
