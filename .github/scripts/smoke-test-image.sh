@@ -8,11 +8,13 @@ set -euo pipefail
 
 image=${1:?usage: smoke-test-image.sh <image>}
 name=comapeo-cloud-smoke-$$
+volume=$name-data
 port=${SMOKE_TEST_PORT:-18080}
 stop_timeout=20
 
 cleanup() {
 	docker rm -f "$name" >/dev/null 2>&1 || true
+	docker volume rm "$volume" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -42,6 +44,7 @@ device_id() {
 docker run --detach --name "$name" \
 	--publish "$port:8080" \
 	--env SERVER_BEARER_TOKEN=smoke-test \
+	--volume "$volume:/usr/src/app/data" \
 	"$image" >/dev/null
 
 wait_for_healthy
@@ -49,7 +52,7 @@ first_id=$(device_id) || fail 'GET /info failed'
 echo "Healthy, device ID $first_id"
 
 # The device ID comes from the root key in STORAGE_DIR, so it only survives a
-# restart if the data directory is writable.
+# restart if the data volume, at the path the README documents, is writable.
 docker restart --time "$stop_timeout" "$name" >/dev/null
 wait_for_healthy
 second_id=$(device_id) || fail 'GET /info failed after restart'
