@@ -79,7 +79,7 @@ Each test creates a Fly app and destroys it afterwards. The digest of a candidat
 
 ### Client compatibility test
 
-Some people keep an old version of the app for a long time, so a release of this server has to keep working with those versions. The test in `test-compat/` checks that. For each client it starts the image in docker, then two devices running that client create a project and add the server, disconnect from each other, and must each receive an observation from the other through the server.
+Some people keep an old version of the app for a long time, so a release of this server has to keep working with those versions. The test in `test-compat/` checks that. For each client it starts the image in docker, then two devices running that client create a project and add the server, disconnect from each other, and must then get an observation and a photo from the other device through the server.
 
 ```sh
 docker build --tag comapeo-cloud:dev .
@@ -87,7 +87,7 @@ npm run compat:install
 SERVER_IMAGE=comapeo-cloud:dev npm run compat
 ```
 
-Each file in `test-compat/clients` is one CoMapeo Mobile release that is still in use. It holds the manifest and lockfile of the app's backend at that release, cut down to `@comapeo/core` and its dependencies, so the client runs with the versions that shipped. The latest release of `@comapeo/core` on npm is tested as one more client, because it may not be in an app yet. `npm run compat:install` installs them all into `test-compat/installed`, which takes about 1.5 GB.
+Each file in `test-compat/clients` is one CoMapeo Mobile release that is still in use. It holds the manifest and lockfile of the app's backend at that release, cut down to `@comapeo/core` and its dependencies, so the client runs with the versions that shipped. `npm run compat:install` installs them all into `test-compat/installed`, which takes about 1.5 GB. With `-- --latest` it also installs the latest release of `@comapeo/core` on npm as one more client, because that version may not be in an app yet. CI does this on release pull requests only, since that client changes without any change here.
 
 A client is not exactly what runs on a phone. It runs on the Node version in `.nvmrc`, not in the app. In releases that shipped `better-sqlite3` 11, which has no prebuilt binary for that Node version, it is replaced with 13.0.3, the version later releases ship. The patches the app applies to its dependencies are left out. CoMapeo Desktop releases are not covered.
 
@@ -97,19 +97,18 @@ When a mobile release ships a new version of `@comapeo/core`, add it:
 node test-compat/add-client.js v14.1
 ```
 
-The script reads the backend's lockfile from `comapeo-mobile` at that tag or, from v14, from `@comapeo/core-react-native` at the version the app pins. It fails if any dependency would differ from what shipped. Keep one file for each version of core, from the last release that shipped it, and delete a file once the usage figures show that nobody runs that release any more. The files are not named `package.json` and `package-lock.json`, so that dependency scanners don't report versions that are old on purpose.
+The script reads the backend's lockfile from `comapeo-mobile` at that tag or, from v14, from `@comapeo/core-react-native` at the version the app pins. It fails if any dependency would differ from what shipped. `node test-compat/check-clients.js` lists the releases, from the oldest client on, whose version of core has no client. CI runs it on every pull request: it fails a release pull request and shows a warning on others. Keep one file for each version of core, from the last release that shipped it, and delete a file once the usage figures show that nobody runs that release any more. The files are not named `package.json` and `package-lock.json`, so that dependency scanners don't report versions that are old on purpose.
 
 ## How CI fits together
 
 Everything is in `.github/workflows/ci.yml`. It runs on every pull request, on pushes to `main` and on manual runs.
 
-| Job                                | What it does                                                                                                                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test`                             | `npm test` on the Node version in `.nvmrc`.                                                                                                                               |
-| `docker (amd64)`, `docker (arm64)` | Builds the image on a native runner for each architecture, runs the smoke test, then pushes that image to `ghcr.io/digidem/comapeo-cloud-ci`.                             |
-| `image`                            | Joins the two into one multi-architecture candidate image and attests its digest, which records that this workflow built it.                                              |
-| `client compatibility`             | Builds the image and runs the client compatibility test against it. It needs no secrets, so it runs on every pull request.                                                |
-| `e2e (fly)`                        | Checks out `@comapeo/core` `main`, installs the packed candidate npm package over core's copy, and runs `test-e2e/server.js` against the candidate image deployed on Fly. |
+| Job                                | What it does                                                                                                                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test`                             | `npm test` on the Node version in `.nvmrc`, then checks that each mobile release has a compatibility client.                                                                               |
+| `docker (amd64)`, `docker (arm64)` | Builds the image on a native runner for each architecture, runs the smoke test and the client compatibility test against it, then pushes that image to `ghcr.io/digidem/comapeo-cloud-ci`. |
+| `image`                            | Joins the two into one multi-architecture candidate image and attests its digest, which records that this workflow built it.                                                               |
+| `e2e (fly)`                        | Checks out `@comapeo/core` `main`, installs the packed candidate npm package over core's copy, and runs `test-e2e/server.js` against the candidate image deployed on Fly.                  |
 
 The candidate image is tagged `pr-<number>-<head sha>` for pull requests, and `<event>-<sha>` for pushes and manual runs. The release workflow later publishes that same image by digest, so what is released is what was tested and not a rebuild.
 

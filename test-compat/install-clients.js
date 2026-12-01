@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Installs each client in ./clients into ./installed, and the latest release
-// of @comapeo/core as one more client, ./installed/npm-latest.
+// Installs each client in ./clients into ./installed. With --latest, also
+// installs the latest release of @comapeo/core, as ./installed/npm-latest.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -22,17 +22,19 @@ for (const file of fs.readdirSync(clientsDir)) {
   npm(dir, 'ci')
 }
 
-// No lockfile: this client is what a fresh install of the release gets
-const latestDir = path.join(installedDir, 'npm-latest')
-fs.mkdirSync(latestDir, { recursive: true })
-fs.writeFileSync(
-  path.join(latestDir, 'package.json'),
-  JSON.stringify({
-    private: true,
-    dependencies: { '@comapeo/core': 'latest' },
-  }),
-)
-npm(latestDir, 'install', '--no-package-lock')
+if (process.argv.includes('--latest')) {
+  // No lockfile: this client is what a fresh install of the release gets
+  const latestDir = path.join(installedDir, 'npm-latest')
+  fs.mkdirSync(latestDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(latestDir, 'package.json'),
+    JSON.stringify({
+      private: true,
+      dependencies: { '@comapeo/core': 'latest' },
+    }),
+  )
+  npm(latestDir, 'install', '--no-package-lock')
+}
 
 /**
  * @param {string} cwd

@@ -1,8 +1,9 @@
-// Checks that two devices can share a project through a server. Run by
+// Checks that two devices can share a project and a photo through a server. Run by
 // client-compat.js in a child process, with a client folder as the working
 // directory, so that @comapeo/core and its dependencies come from that folder.
 //
 // Usage: node ../../client.js <server base url>
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -83,6 +84,14 @@ const [fromA, fromB] = await Promise.all(
   ),
 )
 
+const photo = randomBytes(50_000)
+const photoPath = path.join(storage, 'photo.jpg')
+fs.writeFileSync(photoPath, photo)
+const blobId = await projectA.$blobs.create(
+  { original: photoPath },
+  { mimeType: 'image/jpeg', timestamp: Date.now() },
+)
+
 log('a and b sync with the server')
 for (const project of [projectA, projectB]) {
   project.$sync.start()
@@ -94,6 +103,11 @@ await waitUntil('b gets the observation from a', () =>
 await waitUntil('a gets the observation from b', () =>
   hasObservation(projectA, fromB.docId),
 )
+await waitUntil('b gets the photo from a', async () => {
+  const url = await projectB.$blobs.getUrl({ ...blobId, variant: 'original' })
+  const res = await fetch(url)
+  return res.ok && photo.equals(Buffer.from(await res.arrayBuffer()))
+})
 
 log('ok')
 // Not every version closes cleanly, and nothing is left to check
@@ -105,14 +119,17 @@ async function createManager(name) {
   const coreStorage = path.join(storage, name, 'cores')
   fs.mkdirSync(dbFolder, { recursive: true })
   fs.mkdirSync(coreStorage, { recursive: true })
+  const fastify = createFastify()
   const manager = new MapeoManager({
-    rootKey: crypto.getRandomValues(Buffer.alloc(16)),
+    rootKey: randomBytes(16),
     clientMigrationsFolder: path.join(coreDir, 'drizzle/client'),
     projectMigrationsFolder: path.join(coreDir, 'drizzle/project'),
     dbFolder,
     coreStorage,
-    fastify: createFastify(),
+    fastify,
   })
+  // Photos are fetched from this server
+  await fastify.listen()
   await manager.setDeviceInfo({ name, deviceType: 'mobile' })
   return manager
 }

@@ -4,7 +4,7 @@ A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the 
 
 ## Cutting a release
 
-1. Check that CI on `main` is green, including `e2e (fly)`. Check too that `test-compat/clients` has the latest CoMapeo Mobile release, so that `client compatibility` tests the app versions in use (see [development.md](./development.md#client-compatibility-test)).
+1. Check that CI on `main` is green, including `e2e (fly)`.
 2. Start the workflow from `main` and choose the size of the version bump:
 
    ```sh
@@ -13,12 +13,12 @@ A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the 
 
    `auto` lets optic choose the bump. Optic bumps the version in `package.json`, pushes a `release/v<version>` branch, creates a draft GitHub release with generated notes, and opens a pull request titled `[OPTIC-RELEASE-AUTOMATION] release/v<version>`.
 
-3. Wait for CI on the release pull request. This is the one kind of pull request that runs `e2e (fly)`, so it takes longer than usual. If `main` moves in the meantime, update the branch; CI runs again on the new head.
+3. Wait for CI on the release pull request. This is the one kind of pull request that runs `e2e (fly)`, so it takes longer than usual. It is also where `test` fails if a mobile release has no compatibility client; if so, add one on `main` (see [development.md](./development.md#client-compatibility-test)) and update the branch. If `main` moves in the meantime, update the branch; CI runs again on the new head.
 4. Read the draft release notes and edit them if needed. Leave the pull request's title and description alone: optic reads both when publishing, and the publish job only runs while the title keeps its prefix.
 5. Squash-merge the pull request. The `publish` job starts and waits for approval.
 6. An approver opens the run's page, chooses "Review deployments" and approves the `release` environment (see [Approval](#approval)). The job then publishes the image tags, then the npm package, then the GitHub release.
 
-After a release that is not a prerelease, add its image to the list in `@comapeo/core`'s `.github/workflows/server-release-test.yml`. Core tests each of its own changes against the server versions in that list.
+After a release that is not a prerelease, add its image to the list in `@comapeo/core`'s `.github/workflows/server-release-test.yml`. Core tests each of its own changes against the server versions in that list, and its release pull requests fail until the latest release is there.
 
 To abandon a release before merging, close the pull request. Optic deletes the draft release and the branch.
 

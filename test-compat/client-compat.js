@@ -1,9 +1,9 @@
-// Checks that the versions of @comapeo/core in ./clients, and its latest
-// release, can add a server and sync through it. See docs/development.md.
+// Checks that the installed clients can add a server and sync through it.
+// See docs/development.md.
 //
 // Usage: SERVER_IMAGE=<image> node --test test-compat/client-compat.js
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,7 +23,21 @@ const clients = fs
   .filter((file) => file.endsWith('.json'))
   .map((file) => path.basename(file, '.json'))
   .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
-  .concat('npm-latest')
+if (fs.existsSync(path.join(installedDir, 'npm-latest'))) {
+  clients.push('npm-latest')
+}
+
+/** @type {Set<string>} */
+const containers = new Set()
+// Test hooks do not run when the process is interrupted
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    if (containers.size > 0) {
+      spawnSync('docker', ['rm', '--force', ...containers])
+    }
+    process.exit(1)
+  })
+}
 
 for (const client of clients) {
   test(`${client} can add a server and sync through it`, async (t) => {
@@ -53,7 +67,11 @@ for (const client of clients) {
 async function startServer(t, image) {
   const name = 'comapeo-cloud-compat-' + randomBytes(4).toString('hex')
   // Registered first, because a failed `docker run` can leave a container
-  t.after(() => exec('docker', ['rm', '--force', name]).catch(() => {}))
+  t.after(async () => {
+    await exec('docker', ['rm', '--force', name]).catch(() => {})
+    containers.delete(name)
+  })
+  containers.add(name)
   await exec('docker', [
     'run',
     '--detach',

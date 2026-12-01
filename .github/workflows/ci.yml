@@ -20,6 +20,8 @@ env:
   # the event name, so a manual run can't overwrite a release PR's image.
   CANDIDATE_TAG: ${{ github.event.pull_request && format('pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || format('{0}-{1}', github.event_name, github.sha) }}
   # Fork and Dependabot PRs get a read-only token, so they only build and test
+  # Release PRs are opened by the release workflow
+  RELEASE_PR: ${{ startsWith(github.head_ref, 'release/') && github.event.pull_request.user.login == 'optic-release-automation[bot]' }}
   PUSH_CANDIDATE: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
 
 # Job names are required checks in the branch ruleset; renaming one blocks
@@ -38,6 +40,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # A release should be tested against every app version in use. Other PRs
+      # only warn, so that an app release does not block unrelated work.
+      - name: Check that each mobile release has a compatibility client
+        env:
+          LEVEL: ${{ env.RELEASE_PR == 'true' && 'error' || 'warning' }}
+        run: |
+          node test-compat/check-clients.js && exit 0
+          echo "::$LEVEL::test-compat/clients does not cover every mobile release; see this step's log"
+          [ "$LEVEL" = warning ]
 
   docker:
     name: docker (${{ matrix.arch }})
@@ -64,6 +75,17 @@ jobs:
       # No attestation manifests here: the image job attests the index instead
       - run: docker build --provenance=false --sbom=false --tag comapeo-cloud:ci .
       - run: .github/scripts/smoke-test-image.sh comapeo-cloud:ci
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # The latest core on npm changes without a commit here, so it is only
+      # tested on release PRs
+      - name: Install the compatibility clients
+        run: npm run compat:install ${{ env.RELEASE_PR == 'true' && '-- --latest' || '' }}
+      - name: Check that app versions in use can sync through the image
+        env:
+          SERVER_IMAGE: comapeo-cloud:ci
+        run: npm run compat
       # Pushes the image that was just tested, not a rebuild
       - name: Push candidate
         if: env.PUSH_CANDIDATE == 'true'
@@ -104,25 +126,6 @@ jobs:
         with:
           subject-name: ${{ env.CANDIDATE_REPO }}
           subject-digest: ${{ steps.index.outputs.digest }}
-
-  # Checks that the versions of core in app releases still in use can sync
-  # through the image. It needs no secrets, so it runs on every PR.
-  client-compat:
-    name: client compatibility
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-      - run: docker build --tag comapeo-cloud:compat .
-      - run: npm run compat:install
-      - run: npm run compat
-        env:
-          SERVER_IMAGE: comapeo-cloud:compat
 
   # Runs core's server e2e tests against the candidate deployed on Fly. Release
   # PRs need it to pass; on main it warns early when core main changes.
