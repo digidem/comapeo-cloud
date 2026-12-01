@@ -50,7 +50,7 @@ The list changes in two ways.
 
 ## Deprecations
 
-Before something in the list above is removed, it is deprecated: a minor release announces it under a "Deprecated" heading in its notes, saying what will go, what to use in its place and the earliest date it will be removed. The deprecated thing keeps working for the rest of that major version. It is removed no sooner than the next major release, and no sooner than three months after the announcement; for a client version, no sooner than six months.
+Before anything covered by [What counts as a breaking change](#what-counts-as-a-breaking-change) is removed, it is deprecated: a minor release announces it under a "Deprecated" heading in its notes, saying what will go, what to use in its place and the earliest date it will be removed. The deprecated thing keeps working for the rest of that major version. It is removed no sooner than the next major release, and no sooner than three months after the announcement; for a client version, no sooner than six months.
 
 Where it is possible, the server will also log a warning when it sees a deprecated setting or request.
 
