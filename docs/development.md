@@ -45,7 +45,7 @@ The script starts the container with a named volume at `/usr/src/app/data`, chec
 
 ### `@comapeo/core`'s end-to-end tests
 
-Core's `test-e2e/server.js` is the main check that apps can sync with this server, and `test-e2e/cloud-compat.js` checks the versions of core shipped in app releases. They run the server in-process, in docker or on Fly, and continuous integration (CI) uses all three. Core's `docs/development/testing.md` describes the modes.
+Core's `test-e2e/server.js` is the main check that apps can sync with this server. It runs the server in-process, in docker or on Fly, and continuous integration (CI) uses all three. Core's `docs/development/testing.md` describes the modes.
 
 To run it in-process against your working copy, pack this repo and install the result over core's copy of `@comapeo/cloud`. Core has its own `.nvmrc`, so check which Node version it needs.
 
@@ -57,10 +57,10 @@ npm run format   # the pack step rebuilds src/datatypes unformatted
 # in a checkout of comapeo-core
 npm ci
 npm install --no-save /tmp/comapeo-cloud-*.tgz
-node --test --test-force-exit test-e2e/server.js test-e2e/cloud-compat.js
+node --test --test-force-exit test-e2e/server.js
 ```
 
-To run them against an image instead, with docker on your machine:
+To run it against an image instead, with docker on your machine:
 
 ```sh
 # in comapeo-cloud
@@ -68,7 +68,7 @@ docker build --tag comapeo-cloud:dev .
 
 # in a checkout of comapeo-core, after the steps above
 LOCAL_SERVER_IMAGE=comapeo-cloud:dev \
-node --test --test-force-exit test-e2e/server.js test-e2e/cloud-compat.js
+node --test --test-force-exit test-e2e/server.js
 ```
 
 In the third mode, core deploys an image to Fly for each test and syncs with that. The simplest way to do this for a branch is to let CI do it:
@@ -92,13 +92,13 @@ Each test creates a Fly app and destroys it afterwards. The digest of a candidat
 
 Everything is in `.github/workflows/ci.yml`. It runs on every pull request, on pushes to `main` and on manual runs.
 
-| Job                                | What it does                                                                                                                                                                                                                                                                                                                                        |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test`                             | `npm test` on the Node version in `.nvmrc`.                                                                                                                                                                                                                                                                                                         |
-| `docker (amd64)`, `docker (arm64)` | Builds the image on a native runner for each architecture, runs the smoke test, then pushes that image to `ghcr.io/digidem/comapeo-cloud-ci`.                                                                                                                                                                                                       |
-| `image`                            | Joins the two into one multi-architecture candidate image and attests its digest, which records that this workflow built it.                                                                                                                                                                                                                        |
-| `e2e (docker)`                     | Builds the image, then runs `@comapeo/core`'s `test-e2e/server.js` and `test-e2e/cloud-compat.js` against it with docker on the runner. `cloud-compat.js` checks that each core version shipped in an app release can add the server and sync through it. It needs no secrets, so it runs on every pull request, including Dependabot's and forks'. |
-| `e2e (fly)`                        | Checks out `@comapeo/core` `main`, installs the packed candidate npm package over core's copy, and runs `test-e2e/server.js` against the candidate image deployed on Fly.                                                                                                                                                                           |
+| Job                                | What it does                                                                                                                                                                                       |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test`                             | `npm test` on the Node version in `.nvmrc`.                                                                                                                                                        |
+| `docker (amd64)`, `docker (arm64)` | Builds the image on a native runner for each architecture, runs the smoke test, then pushes that image to `ghcr.io/digidem/comapeo-cloud-ci`.                                                      |
+| `image`                            | Joins the two into one multi-architecture candidate image and attests its digest, which records that this workflow built it.                                                                       |
+| `e2e (docker)`                     | Builds the image, then runs `@comapeo/core`'s `test-e2e/server.js` against it with docker on the runner. It needs no secrets, so it runs on every pull request, including Dependabot's and forks'. |
+| `e2e (fly)`                        | Checks out `@comapeo/core` `main`, installs the packed candidate npm package over core's copy, and runs `test-e2e/server.js` against the candidate image deployed on Fly.                          |
 
 The candidate image is tagged `pr-<number>-<head sha>` for pull requests, and `<event>-<sha>` for pushes and manual runs. The release workflow later publishes that same image by digest, so what is released is what was tested and not a rebuild.
 
