@@ -1,0 +1,39 @@
+name: Bug report
+description: Something isn't working on a CoMapeo Cloud server
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: For a security problem, please use [Report a vulnerability](https://github.com/digidem/comapeo-cloud/security/advisories/new) instead of this form.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: server-version
+    attributes:
+      label: Server version
+      description: The image tag you run, for example `ghcr.io/digidem/comapeo-cloud:1.0.0`. If you use `latest`, the output of `docker image inspect` or the date you last pulled helps.
+    validations:
+      required: true
+  - type: input
+    id: deployment
+    attributes:
+      label: Where it runs
+      description: For example plain Docker, CapRover, Fly or Kubernetes, and anything unusual about the setup, such as the reverse proxy.
+    validations:
+      required: true
+  - type: input
+    id: apps
+    attributes:
+      label: App versions involved
+      description: CoMapeo mobile or desktop versions of the devices syncing with the server, if the problem involves them.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server logs
+      description: Log lines from around the time of the problem. Remove anything private, such as tokens or project names.
+      render: text

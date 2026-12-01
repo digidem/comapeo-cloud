@@ -1,13 +1,13 @@
 {
   "name": "@comapeo/cloud",
-  "version": "1.0.0-next.0",
+  "version": "1.0.0-next.2",
   "description": "self-hosted cloud server for CoMapeo",
-  "main": "src/main.js",
   "type": "module",
   "files": [
     "Dockerfile",
     "fly.toml",
     "src/**/*.js",
+    "src/static/",
     "dist/**/*.d.ts"
   ],
   "exports": {
@@ -37,7 +37,7 @@
     "url": "git+https://github.com/digidem/comapeo-cloud.git"
   },
   "author": "Awana Digital",
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "bugs": {
     "url": "https://github.com/digidem/comapeo-cloud/issues"
   },
@@ -63,24 +63,24 @@
     "typescript": "^5.6.3"
   },
   "dependencies": {
-    "@comapeo/core": "^6.0.0",
+    "@comapeo/core": "^8.0.0",
+    "@comapeo/crypto": "^2.0.0",
     "@fastify/sensible": "^5.6.0",
     "@fastify/type-provider-typebox": "^4.1.0",
     "@fastify/websocket": "^10.0.1",
-    "@mapeo/crypto": "^1.0.0-alpha.10",
     "@mapeo/default-config": "^6.0.0",
     "@sinclair/typebox": "^0.33.17",
     "ajv": "^8.17.1",
     "env-schema": "^6.0.0",
     "fastify": "^4.28.1",
+    "fastify-plugin": "^4.5.1",
     "string-timing-safe-equal": "^0.1.0",
     "ws": "^8.18.0"
   },
   "overrides": {
-    "@hyperswarm/secret-stream": "6.6.3",
-    "sodium-secretstream": "1.1.0",
-    "noise-curve-ed": "2.0.1",
+    "better-sqlite3": "^13.2.0",
     "hyperbee": "2.24.3",
+    "sodium-native": "^5.2.2",
     "tmp": "0.2.7"
   }
 }

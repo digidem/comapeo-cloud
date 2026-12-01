@@ -1,6 +1,6 @@
 import { MapeoManager } from '@comapeo/core'
 import { valueOf } from '@comapeo/core/schema.js'
-import { keyToPublicId as projectKeyToPublicId } from '@mapeo/crypto'
+import { keyToPublicId as projectKeyToPublicId } from '@comapeo/crypto'
 import { generate } from '@mapeo/mock-data'
 
 import assert from 'node:assert/strict'

@@ -1,5 +1,5 @@
 import { replicateProject } from '@comapeo/core'
-import { keyToPublicId as projectKeyToPublicId } from '@mapeo/crypto'
+import { keyToPublicId as projectKeyToPublicId } from '@comapeo/crypto'
 import { Type } from '@sinclair/typebox'
 import timingSafeEqual from 'string-timing-safe-equal'
 
@@ -549,9 +549,12 @@ export default async function routes(
       try {
         proxiedResponse = await fetch(blobUrl)
       } catch (err) {
-        // Core's blob server resets the socket when a blob's early blocks are missing
         req.log.warn({ err }, 'attachment blob fetch failed')
         throw errors.attachmentUpstreamUnavailableError()
+      }
+      if (proxiedResponse.status >= 400) {
+        const body = await proxiedResponse.json().catch(() => null)
+        throw errors.attachmentError(proxiedResponse.status, body)
       }
       reply.code(proxiedResponse.status)
       for (const [headerName, headerValue] of proxiedResponse.headers) {

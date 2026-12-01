@@ -2,7 +2,7 @@ import { valueOf } from '@comapeo/core/schema.js'
 import {
   KeyManager,
   keyToPublicId as projectKeyToPublicId,
-} from '@mapeo/crypto'
+} from '@comapeo/crypto'
 import { generate } from '@mapeo/mock-data'
 import createFastify from 'fastify'
 import RAM from 'random-access-memory'
