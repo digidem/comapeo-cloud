@@ -87,7 +87,7 @@ npm run compat:install
 SERVER_IMAGE=comapeo-cloud:dev npm run compat
 ```
 
-Each file in `test-compat/clients` is one CoMapeo Mobile release that is still in use. It holds the manifest and lockfile of the app's backend at that release, cut down to `@comapeo/core` and its dependencies, so the client runs with the versions that shipped. The latest release of `@comapeo/core` on npm is tested as one more client, because it may not be in an app yet. `npm run compat:install` installs them all into `test-compat/installed`, which takes about 1.5 GB.
+Each file in `test-compat/clients` is one CoMapeo Mobile release that is still in use. It holds the manifest and lockfile of the app's backend at that release, cut down to `@comapeo/core` and its dependencies, so the client runs with the versions that shipped. The latest release of `@comapeo/core` on npm is tested as one more client, because it may not be in an app yet. `npm run compat:install` installs them all into `test-compat/installed`, which takes about 1.5 GB. A weekly workflow, `client-compat-releases.yml`, checks the latest CoMapeo Mobile release and opens an issue when the version of `@comapeo/core` it ships is not covered by any client; add one with `node test-compat/add-client.js <tag>`.
 
 A client is not exactly what runs on a phone. It runs on the Node version in `.nvmrc`, not in the app. In releases that shipped `better-sqlite3` 11, which has no prebuilt binary for that Node version, it is replaced with 13.0.3, the version later releases ship. The patches the app applies to its dependencies are left out. CoMapeo Desktop releases are not covered.
 

@@ -1,0 +1,48 @@
+# Opens an issue when the latest CoMapeo Mobile release ships a version of @comapeo/core
+# that the client compatibility test does not cover. It is an issue and not a pull request
+# because a pull request opened with the default token would not start CI.
+
+name: Client compatibility releases
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - id: check
+        run: node test-compat/check-releases.js
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - if: steps.check.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.check.outputs.tag }}
+          CORE: ${{ steps.check.outputs.core }}
+        run: |
+          set -euo pipefail
+          title="test: add CoMapeo Mobile $TAG to the client compatibility test"
+          existing=$(gh issue list --state open --search "\"$title\" in:title" \
+            --json title --jq '.[] | select(.title == "'"$title"'") | .title')
+          if [ -n "$existing" ]; then
+            echo "Issue already open: $title"
+            exit 0
+          fi
+          body="CoMapeo Mobile $TAG ships @comapeo/core $CORE, which no client in test-compat/clients covers. Run \`node test-compat/add-client.js $TAG\` and open a pull request with the new file. See https://github.com/$GH_REPO/blob/main/docs/development.md#client-compatibility-test."
+          gh issue create --title "$title" --body "$body"
