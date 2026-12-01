@@ -24,7 +24,7 @@ A change to any of these, in a way that could stop a working deployment from wor
 - **The HTTP API.** Removing or renaming a route, a request parameter or a response field; changing a field's type; changing how requests are authenticated; changing the status or the error `code` returned for a given situation. Adding routes, optional parameters and response fields is not a breaking change, so anything that reads the API should ignore fields it does not recognise. The wording of error messages can change at any time.
 - **Which apps can sync.** Dropping a client version from the [supported list](#supported-client-versions).
 - **The image.** The platforms it is built for (`linux/amd64` and `linux/arm64`), the user it runs as (user ID 1000), the port it listens on by default (8080), and its ability to start with no command given.
-- **The npm package.** The Fastify plugin that `@comapeo/cloud` exports, and its options. The package exists mainly for `@comapeo/core`'s tests; the version of Node.js and of Fastify it needs can change in a minor release, and the release notes will say so.
+- **The npm package.** The Fastify plugin and the `createServer()` function that `@comapeo/cloud` exports, and their options. The package exists mainly for `@comapeo/core`'s tests; the version of Node.js and of Fastify it needs can change in a minor release, and the release notes will say so.
 
 Everything else can change in any release. That includes the version of Node.js and of the operating system inside the image, the other files in the image, the format and content of log lines, the page served at `/`, and the layout of files inside the data directory.
 
