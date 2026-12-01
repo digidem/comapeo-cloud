@@ -1,6 +1,6 @@
 # Releasing
 
-A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the npm package `@comapeo/cloud` at the same version. It is driven by `.github/workflows/release.yml`, which uses [optic](https://github.com/nearform-actions/optic-release-automation-action), and it needs a named person to approve it. The image that is published is the one continuous integration (CI) tested for the release pull request, copied by digest, not a rebuild.
+A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the npm package `@comapeo/cloud` at the same version. It is driven by `.github/workflows/release.yml`, which uses [optic](https://github.com/nearform-actions/optic-release-automation-action), and nothing is published until one of the approvers has approved it. The image that is published is the one continuous integration (CI) tested for the release pull request, copied by digest, not a rebuild.
 
 ## Cutting a release
 
@@ -11,12 +11,12 @@ A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the 
    gh workflow run release.yml --ref main -f semver=minor
    ```
 
-   `auto` picks the bump from the Conventional Commit titles since the last release. A breaking change makes it pick `major`. Optic bumps the version in `package.json`, pushes a `release/v<version>` branch, creates a draft GitHub release with generated notes, and opens a pull request titled `[OPTIC-RELEASE-AUTOMATION] release/v<version>`.
+   `auto` lets optic choose the bump from the commit titles since the last release. Optic bumps the version in `package.json`, pushes a `release/v<version>` branch, creates a draft GitHub release with generated notes, and opens a pull request titled `[OPTIC-RELEASE-AUTOMATION] release/v<version>`.
 
 3. Wait for CI on the release pull request. This is the one kind of pull request that runs `e2e (fly)`, so it takes longer than usual. If `main` moves in the meantime, update the branch; CI runs again on the new head.
 4. Read the draft release notes and edit them if needed. Leave the pull request's title and description alone: optic reads both when publishing, and the publish job only runs while the title keeps its prefix.
-5. Squash-merge the pull request. The `publish` job starts and waits for approval in the `release` environment.
-6. An approver approves the run (see below). The job then publishes the image tags, then the npm package, then the GitHub release.
+5. Squash-merge the pull request. The `publish` job starts and waits for approval.
+6. An approver opens the run's page, chooses "Review deployments" and approves the `release` environment (see [Approval](#approval)). The job then publishes the image tags, then the npm package, then the GitHub release.
 
 To abandon a release before merging, close the pull request. Optic deletes the draft release and the branch.
 
@@ -24,15 +24,19 @@ To abandon a release before merging, close the pull request. Optic deletes the d
 
 Choose `prerelease`, `prepatch`, `preminor` or `premajor`. The version becomes `X.Y.Z-next.N`. The image is tagged with that version and `next`, the npm package is published under the `next` dist-tag, and the GitHub release is marked as a prerelease. `latest` is left alone on both registries, which makes a prerelease the safe way to try out a change to the release workflow itself.
 
-## What the approver should check
+## Approval
 
-Approval is the only step between a merged release pull request and publication, so it is worth a minute. The approvers are set on the `release` environment in the repository settings.
+The approvers are `gmaclennan` and `RangerMauve`. The list is set as the required reviewers of the `release` environment in the repository settings.
 
-- The run is for a pull request opened by `optic-release-automation[bot]` and merged into `main`, and you were expecting it.
-- The version is the one intended, and for a prerelease it ends in `-next.N`.
-- The release pull request changed only `package.json` and `package-lock.json`.
-- CI passed on the pull request's last commit, including `e2e (fly)`.
-- The draft release notes describe what is going out.
+This approval is the only control on who can publish. Pull requests need no approving review, so anyone with write access can start a release and merge its pull request, but only an approver can let the `publish` job run. An approver can approve a release they started themselves.
+
+Before approving, check that:
+
+- the run is for a pull request opened by `optic-release-automation[bot]` and merged into `main`, and you were expecting it;
+- the version is the one intended, and for a prerelease it ends in `-next.N`;
+- the release pull request changed only `package.json` and `package-lock.json`;
+- CI passed on the pull request's last commit, including `e2e (fly)`;
+- the draft release notes describe what is going out.
 
 The job repeats the mechanical checks itself and stops if any fail: that the merge commit has the same files as the tested head, that the candidate image was attested by `ci.yml` for this pull request, and that the attesting run was on the head commit and passed with `e2e (fly)`. You can run the image check yourself with `gh` and Docker logged in:
 
@@ -64,7 +68,7 @@ docker buildx imagetools create \
   ghcr.io/digidem/comapeo-cloud:<previous version>
 ```
 
-This flow had not yet published a release when this was written, so treat the first one, ideally a prerelease, as a test of it.
+None of these recovery steps has been needed yet, so they are untested.
 
 A broken version that did reach npm can't be replaced. Deprecate it with `npm deprecate` and release a patch.
 
@@ -84,10 +88,8 @@ A failed scan is the prompt to cut a patch release by hand:
 These live in settings, not in the code, and the workflows fail in unhelpful ways if they change:
 
 - the `release` environment and its required reviewers;
-- the branch ruleset on `main`: the required checks named after the CI jobs, squash merges only, and branches up to date;
+- the branch ruleset on `main`, described in [development.md](./development.md#how-ci-fits-together);
 - npm trusted publishing for `@comapeo/cloud`, which lets the workflow publish without a stored token;
 - the `FLY_API_TOKEN` repository secret, used by `e2e (fly)`;
 - the optic GitHub app, which opens the release pull request;
 - both container packages being public, so that Fly and self-hosters can pull them.
-
-The remaining work on this flow, including client compatibility tests and the planned Node and dependency upgrades, is tracked in [#102](https://github.com/digidem/comapeo-cloud/issues/102).
