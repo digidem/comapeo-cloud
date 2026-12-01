@@ -13,7 +13,7 @@ class HttpError extends Error {
 
   /**
    * @param {number} statusCode
-   * @param {Uppercase<string>} code
+   * @param {string} code
    * @param {string} message
    */
   constructor(statusCode, code, message) {
@@ -52,6 +52,20 @@ export const attachmentUpstreamUnavailableError = () =>
     'ATTACHMENT_UPSTREAM_UNAVAILABLE',
     'Could not read attachment; it may not be fully synced to this server yet',
   )
+
+/**
+ * @param {number} statusCode
+ * @param {unknown} body
+ */
+export const attachmentError = (statusCode, body) => {
+  const { code, message } =
+    /** @type {{ code?: unknown, message?: unknown }} */ (body ?? {})
+  return new HttpError(
+    statusCode,
+    normalizeCode(typeof code === 'string' ? code : 'ATTACHMENT_ERROR'),
+    typeof message === 'string' ? message : 'Could not read attachment',
+  )
+}
 
 /** @param {never} value */
 export const shouldBeImpossibleError = (value) =>

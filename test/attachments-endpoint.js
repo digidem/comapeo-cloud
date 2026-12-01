@@ -52,5 +52,5 @@ test('returns 404 for an attachment that is only partly synced', async (t) => {
     headers: { Authorization: 'Bearer ' + BEARER_TOKEN },
   })
   assert.equal(response.statusCode, 404)
-  assert.equal(response.json().code, 'BLOB_NOT_AVAILABLE_ERROR')
+  assert.equal(response.json().error.code, 'BLOB_NOT_AVAILABLE_ERROR')
 })

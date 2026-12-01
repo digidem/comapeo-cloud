@@ -552,6 +552,10 @@ export default async function routes(
         req.log.warn({ err }, 'attachment blob fetch failed')
         throw errors.attachmentUpstreamUnavailableError()
       }
+      if (!proxiedResponse.ok) {
+        const body = await proxiedResponse.json().catch(() => null)
+        throw errors.attachmentError(proxiedResponse.status, body)
+      }
       reply.code(proxiedResponse.status)
       for (const [headerName, headerValue] of proxiedResponse.headers) {
         if (HOP_BY_HOP_HEADERS.has(headerName)) continue
