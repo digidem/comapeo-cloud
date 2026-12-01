@@ -1,0 +1,34 @@
+name: Set up core's e2e tests
+description: >-
+  Checks out @comapeo/core into ./core and installs it with this repo's
+  package, packed from ./cloud, in place of its @comapeo/cloud dependency.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        repository: digidem/comapeo-core
+        # TODO: back to main once digidem/comapeo-core#1393 merges
+        ref: test/cloud-compat
+        path: core
+        persist-credentials: false
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: core/.nvmrc
+        cache: npm
+        cache-dependency-path: core/package-lock.json
+    - name: Pack the candidate npm package
+      working-directory: cloud
+      shell: bash
+      run: |
+        npm ci --ignore-scripts
+        npm pack --pack-destination "$RUNNER_TEMP"
+    # Some tests run the server in-process from this package
+    - name: Install core with the candidate package
+      working-directory: core
+      shell: bash
+      run: |
+        npm ci
+        npm install --no-save "$RUNNER_TEMP"/comapeo-cloud-*.tgz
+        git log -1 --format='Core at %H %s'

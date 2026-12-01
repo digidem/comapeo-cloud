@@ -45,7 +45,7 @@ The script starts the container with a named volume at `/usr/src/app/data`, chec
 
 ### `@comapeo/core`'s end-to-end tests
 
-Core's `test-e2e/server.js` is the main check that apps can sync with this server. It runs in two modes, and continuous integration (CI) uses both.
+Core's `test-e2e/server.js` is the main check that apps can sync with this server, and `test-e2e/cloud-compat.js` checks the versions of core shipped in app releases. They run the server in-process, in docker or on Fly, and continuous integration (CI) uses all three. Core's `docs/development/testing.md` describes the modes.
 
 To run it in-process against your working copy, pack this repo and install the result over core's copy of `@comapeo/cloud`. Core has its own `.nvmrc`, so check which Node version it needs.
 
@@ -57,10 +57,21 @@ npm run format   # the pack step rebuilds src/datatypes unformatted
 # in a checkout of comapeo-core
 npm ci
 npm install --no-save /tmp/comapeo-cloud-*.tgz
-node --test --test-force-exit test-e2e/server.js
+node --test --test-force-exit test-e2e/server.js test-e2e/cloud-compat.js
 ```
 
-In the other mode, core deploys an image to Fly for each test and syncs with that. The simplest way to do this for a branch is to let CI do it:
+To run them against an image instead, with docker on your machine:
+
+```sh
+# in comapeo-cloud
+docker build --tag comapeo-cloud:dev .
+
+# in a checkout of comapeo-core, after the steps above
+LOCAL_SERVER_IMAGE=comapeo-cloud:dev \
+node --test --test-force-exit test-e2e/server.js test-e2e/cloud-compat.js
+```
+
+In the third mode, core deploys an image to Fly for each test and syncs with that. The simplest way to do this for a branch is to let CI do it:
 
 ```sh
 gh workflow run ci.yml --ref <branch>
@@ -81,16 +92,17 @@ Each test creates a Fly app and destroys it afterwards. The digest of a candidat
 
 Everything is in `.github/workflows/ci.yml`. It runs on every pull request, on pushes to `main` and on manual runs.
 
-| Job                                | What it does                                                                                                                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test`                             | `npm test` on the Node version in `.nvmrc`.                                                                                                                               |
-| `docker (amd64)`, `docker (arm64)` | Builds the image on a native runner for each architecture, runs the smoke test, then pushes that image to `ghcr.io/digidem/comapeo-cloud-ci`.                             |
-| `image`                            | Joins the two into one multi-architecture candidate image and attests its digest, which records that this workflow built it.                                              |
-| `e2e (fly)`                        | Checks out `@comapeo/core` `main`, installs the packed candidate npm package over core's copy, and runs `test-e2e/server.js` against the candidate image deployed on Fly. |
+| Job                                | What it does                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test`                             | `npm test` on the Node version in `.nvmrc`.                                                                                                                                                                                                                                                                                                         |
+| `docker (amd64)`, `docker (arm64)` | Builds the image on a native runner for each architecture, runs the smoke test, then pushes that image to `ghcr.io/digidem/comapeo-cloud-ci`.                                                                                                                                                                                                       |
+| `image`                            | Joins the two into one multi-architecture candidate image and attests its digest, which records that this workflow built it.                                                                                                                                                                                                                        |
+| `e2e (docker)`                     | Builds the image, then runs `@comapeo/core`'s `test-e2e/server.js` and `test-e2e/cloud-compat.js` against it with docker on the runner. `cloud-compat.js` checks that each core version shipped in an app release can add the server and sync through it. It needs no secrets, so it runs on every pull request, including Dependabot's and forks'. |
+| `e2e (fly)`                        | Checks out `@comapeo/core` `main`, installs the packed candidate npm package over core's copy, and runs `test-e2e/server.js` against the candidate image deployed on Fly.                                                                                                                                                                           |
 
 The candidate image is tagged `pr-<number>-<head sha>` for pull requests, and `<event>-<sha>` for pushes and manual runs. The release workflow later publishes that same image by digest, so what is released is what was tested and not a rebuild.
 
-Not every job runs every time. Pull requests from forks and from Dependabot get a read-only token, so they build and smoke-test the image but push nothing, and `image` and `e2e (fly)` are skipped. `e2e (fly)` deploys several Fly apps per run, so on pull requests it runs only for release pull requests; it also runs on `main`, where it gives early warning that a change in core has broken something, and on manual runs. It tests against core `main` deliberately: a release should work with the core that apps will ship next. The cost is that a regression in core can block a release here until it is fixed.
+Not every job runs every time. Pull requests from forks and from Dependabot get a read-only token, so they build and test the image, including `e2e (docker)`, but push nothing, and `image` and `e2e (fly)` are skipped. `e2e (fly)` deploys several Fly apps per run, so on pull requests it runs only for release pull requests; it also runs on `main`, where it gives early warning that a change in core has broken something, and on manual runs. It tests against core `main` deliberately: a release should work with the core that apps will ship next. The cost is that a regression in core can block a release here until it is fixed.
 
 Every job name is a required check in the branch ruleset for `main` (a skipped job counts as passing). Renaming a job blocks every pull request until the ruleset is changed to match, so do the two together. The ruleset also allows squash merges only and requires branches to be up to date with `main`. CI builds the head of the pull request, not the merge with `main`, and relies on that last rule for the two to have the same files.
 
@@ -104,4 +116,4 @@ Commit and pull request titles follow [Conventional Commits](https://www.convent
 
 Dependabot opens pull requests weekly, as configured in `.github/dependabot.yml`. `@comapeo/core` always gets its own pull request, because a core update can change sync behaviour and the schemas that `src/datatypes` is generated from; run `npm run build` and `npm run format` on that branch and commit any diff. Major updates of Node are ignored, since moving to a new Node version is done by hand.
 
-Dependabot's pull requests don't run `e2e (fly)`, for the reason given above. For anything that touches production dependencies or the base image, run it by hand with `gh workflow run ci.yml --ref <dependabot branch>` before merging. Dependabot won't update the `overrides` in `package.json`; check whether they are still needed at each core upgrade.
+Dependabot's pull requests run `e2e (docker)` but not `e2e (fly)`, for the reason given above. For anything that touches production dependencies or the base image, run it by hand with `gh workflow run ci.yml --ref <dependabot branch>` before merging. Dependabot won't update the `overrides` in `package.json`; check whether they are still needed at each core upgrade.
