@@ -14,8 +14,11 @@ permissions:
 
 jobs:
   check:
+    name: check
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
     steps:
       - uses: actions/checkout@v7
@@ -38,8 +41,8 @@ jobs:
         run: |
           set -euo pipefail
           title="test: add CoMapeo Mobile $TAG to the client compatibility test"
-          existing=$(gh issue list --state open --search "\"$title\" in:title" \
-            --json title --jq '.[] | select(.title == "'"$title"'") | .title')
+          existing=$(gh issue list --state open --search "$title in:title" --json title \
+            | jq -r --arg t "$title" '.[] | select(.title == $t) | .title')
           if [ -n "$existing" ]; then
             echo "Issue already open: $title"
             exit 0
