@@ -1,5 +1,5 @@
 import { MapeoManager } from '@comapeo/core'
-import { keyToPublicId as projectKeyToPublicId } from '@mapeo/crypto'
+import { keyToPublicId as projectKeyToPublicId } from '@comapeo/crypto'
 import { Value } from '@sinclair/typebox/value'
 
 import assert from 'node:assert/strict'

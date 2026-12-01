@@ -1,4 +1,4 @@
-import { keyToPublicId as projectKeyToPublicId } from '@mapeo/crypto'
+import { keyToPublicId as projectKeyToPublicId } from '@comapeo/crypto'
 
 import assert from 'node:assert/strict'
 import test from 'node:test'

@@ -1,7 +1,7 @@
 import { MapeoManager } from '@comapeo/core'
 import { valueOf } from '@comapeo/core/schema.js'
+import { keyToPublicId as projectKeyToPublicId } from '@comapeo/crypto'
 import { isValidDateTime } from '@garbee/iso8601'
-import { keyToPublicId as projectKeyToPublicId } from '@mapeo/crypto'
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
