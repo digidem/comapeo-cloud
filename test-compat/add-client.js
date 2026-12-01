@@ -12,8 +12,8 @@ import os from 'node:os'
 import path from 'node:path'
 
 const RAW = 'https://raw.githubusercontent.com/digidem'
-// Older releases shipped better-sqlite3 11, which has no build for the Node
-// version the tests run on. Later releases ship this version.
+// Older releases shipped better-sqlite3 11, which has no prebuilt binary for
+// the Node version the tests run on. Later releases ship this version.
 const BETTER_SQLITE3 = '13.0.3'
 
 const tag = process.argv[2]

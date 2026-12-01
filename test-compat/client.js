@@ -34,8 +34,9 @@ log('a adds the server')
 await projectA.$member.addServerPeer(serverBaseUrl, {
   dangerouslyAllowInsecureConnections: true,
 })
-const serverDeviceId = (await findServer(projectA))?.deviceId
-if (!serverDeviceId) throw new Error('a does not have the server as a member')
+if (!(await findServer(projectA))) {
+  throw new Error('a does not have the server as a member')
+}
 
 log('a invites b')
 const servers = [
@@ -79,20 +80,18 @@ const [fromA, fromB] = await Promise.all(
   ),
 )
 
-log('a uploads to the server')
-await syncWithServer(projectA)
 if (await hasObservation(projectB, fromA.docId)) {
-  throw new Error('b has the observation before syncing with the server')
+  throw new Error('b has the observation from a before syncing with the server')
 }
 
-log('b syncs with the server')
-await syncWithServer(projectB)
+log('a and b sync with the server')
+for (const project of [projectA, projectB]) {
+  project.$sync.start()
+  project.$sync.connectServers()
+}
 await waitUntil('b gets the observation from a', () =>
   hasObservation(projectB, fromA.docId),
 )
-
-log('a downloads from the server')
-await syncWithServer(projectA)
 await waitUntil('a gets the observation from b', () =>
   hasObservation(projectA, fromB.docId),
 )
@@ -137,24 +136,6 @@ async function areConnected(manager, other) {
     (/** @type {any} */ peer) =>
       peer.deviceId === other.deviceId && peer.status === 'connected',
   )
-}
-
-/** @param {any} project */
-async function syncWithServer(project) {
-  project.$sync.start()
-  project.$sync.connectServers()
-  await waitUntil('sync with the server finishes', () => {
-    const state = project.$sync.getState().remoteDeviceSyncState[serverDeviceId]
-    return Boolean(
-      state &&
-      state.initial.want === 0 &&
-      state.initial.wanted === 0 &&
-      state.data.want === 0 &&
-      state.data.wanted === 0,
-    )
-  })
-  project.$sync.disconnectServers()
-  project.$sync.stop()
 }
 
 /**

@@ -4,7 +4,7 @@ A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the 
 
 ## Cutting a release
 
-1. Check that CI on `main` is green, including `e2e (fly)`.
+1. Check that CI on `main` is green, including `e2e (fly)`. Check too that `test-compat/clients` has the latest CoMapeo Mobile release, so that `client compatibility` tests the app versions in use (see [development.md](./development.md#client-compatibility-test)).
 2. Start the workflow from `main` and choose the size of the version bump:
 
    ```sh
@@ -17,6 +17,8 @@ A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the 
 4. Read the draft release notes and edit them if needed. Leave the pull request's title and description alone: optic reads both when publishing, and the publish job only runs while the title keeps its prefix.
 5. Squash-merge the pull request. The `publish` job starts and waits for approval.
 6. An approver opens the run's page, chooses "Review deployments" and approves the `release` environment (see [Approval](#approval)). The job then publishes the image tags, then the npm package, then the GitHub release.
+
+After a release that is not a prerelease, add its image to the list in `@comapeo/core`'s `.github/workflows/server-release-test.yml`. Core tests each of its own changes against the server versions in that list.
 
 To abandon a release before merging, close the pull request. Optic deletes the draft release and the branch.
 
