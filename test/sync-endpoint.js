@@ -1,4 +1,4 @@
-import { keyToPublicId as projectKeyToPublicId } from '@mapeo/crypto'
+import { keyToPublicId as projectKeyToPublicId } from '@comapeo/crypto'
 import { WebSocket } from 'ws'
 
 import assert from 'node:assert/strict'

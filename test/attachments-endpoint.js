@@ -13,7 +13,7 @@ const { kBlobStore, kCoreManager } = await import(
     .href
 )
 
-test('returns 502 for an attachment that is only partly synced', async (t) => {
+test('returns 404 for an attachment that is only partly synced', async (t) => {
   const server = createTestServer(t)
   await server.listen()
 
@@ -51,6 +51,6 @@ test('returns 502 for an attachment that is only partly synced', async (t) => {
     url: `/projects/${projectPublicId}/attachments/${blob.driveId}/photo/${blob.name}`,
     headers: { Authorization: 'Bearer ' + BEARER_TOKEN },
   })
-  assert.equal(response.statusCode, 502)
-  assert.equal(response.json().error.code, 'ATTACHMENT_UPSTREAM_UNAVAILABLE')
+  assert.equal(response.statusCode, 404)
+  assert.equal(response.json().code, 'BLOB_NOT_AVAILABLE_ERROR')
 })

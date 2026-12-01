@@ -53,6 +53,7 @@ export const Field = Type.Object(
         Type.Literal('number'),
         Type.Literal('selectOne'),
         Type.Literal('selectMultiple'),
+        Type.Literal('date'),
         Type.Literal('UNRECOGNIZED'),
       ],
       {
@@ -66,6 +67,7 @@ export const Field = Type.Object(
           selectOne: 'Select one item from a list of pre-defined options',
           selectMultiple:
             'Select any number of items from a list of pre-defined options',
+          date: 'Allows Dates encoded as ISO strings',
         },
       },
     ),
