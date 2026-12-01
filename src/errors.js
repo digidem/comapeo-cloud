@@ -50,7 +50,7 @@ export const attachmentUpstreamUnavailableError = () =>
   new HttpError(
     502,
     'ATTACHMENT_UPSTREAM_UNAVAILABLE',
-    'Could not read attachment; it may not be fully synced to this server yet',
+    'Could not reach the attachment store',
   )
 
 /**
@@ -62,7 +62,7 @@ export const attachmentError = (statusCode, body) => {
     /** @type {{ code?: unknown, message?: unknown }} */ (body ?? {})
   return new HttpError(
     statusCode,
-    normalizeCode(typeof code === 'string' ? code : 'ATTACHMENT_ERROR'),
+    typeof code === 'string' ? code : 'ATTACHMENT_ERROR',
     typeof message === 'string' ? message : 'Could not read attachment',
   )
 }

@@ -552,7 +552,7 @@ export default async function routes(
         req.log.warn({ err }, 'attachment blob fetch failed')
         throw errors.attachmentUpstreamUnavailableError()
       }
-      if (!proxiedResponse.ok) {
+      if (proxiedResponse.status >= 400) {
         const body = await proxiedResponse.json().catch(() => null)
         throw errors.attachmentError(proxiedResponse.status, body)
       }
