@@ -11,7 +11,7 @@ FROM node:24.22.3-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4f
 
 LABEL org.opencontainers.image.source="https://github.com/digidem/comapeo-cloud" \
 	org.opencontainers.image.description="Self-hosted cloud server for CoMapeo" \
-	org.opencontainers.image.licenses="MIT"
+	org.opencontainers.image.licenses="AGPL-3.0-or-later"
 
 ENV NODE_ENV=production
 ENV PORT=8080

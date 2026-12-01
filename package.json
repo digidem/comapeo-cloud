@@ -37,7 +37,7 @@
     "url": "git+https://github.com/digidem/comapeo-cloud.git"
   },
   "author": "Awana Digital",
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "bugs": {
     "url": "https://github.com/digidem/comapeo-cloud/issues"
   },
