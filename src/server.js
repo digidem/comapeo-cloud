@@ -44,7 +44,8 @@ const schema = Type.Object({
 
 /** @typedef {import('@sinclair/typebox').Static<typeof schema>} Env */
 /** @type {ReturnType<typeof envSchema<Env>>} */
-const config = envSchema({ schema, dotenv: true })
+// dotenv 17 prints a promotional line to stdout on every start unless quiet
+const config = envSchema({ schema, dotenv: { quiet: true } })
 
 const coreStorage = path.join(config.STORAGE_DIR, CORE_DIR_NAME)
 const dbFolder = path.join(config.STORAGE_DIR, DB_DIR_NAME)
