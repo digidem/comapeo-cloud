@@ -22,7 +22,7 @@ The server listens on port 8080 and stores its data in `./data`. The environment
 
 ## How the code is laid out
 
-The source is plain JavaScript with types in JSDoc comments, checked by TypeScript. `src/app.js` is what the npm package exports: a Fastify 5 plugin, and `createServer()`, which returns a Fastify instance with the plugin registered. `@comapeo/core` uses `createServer()` in its tests. `src/server.js` is the entry point the Docker image runs: it reads the environment, creates the storage directories and root key, and calls `createServer()`. The routes are in `src/routes.js`.
+The source is plain JavaScript with types in JSDoc comments, checked by TypeScript. `src/app.js` is what the npm package exports: a Fastify 5 plugin, and `createServer()`, which returns a Fastify instance with the plugin registered. `@comapeo/core`'s tests start the server with `createServer()` (from digidem/comapeo-core#1393). `src/server.js` is the entry point the Docker image runs: it reads the environment, creates the storage directories and root key, and calls `createServer()`. The routes are in `src/routes.js`.
 
 `@comapeo/core` serves blobs, icons and maps through Fastify plugins that need Fastify 4. `src/comapeo-plugin.js` gives core its own Fastify 4 instance, from the `fastify-v4` alias, listening on a random port on 127.0.0.1, and the attachment and icon routes in `src/routes.js` proxy to it.
 

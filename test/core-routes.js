@@ -6,9 +6,9 @@ import test from 'node:test'
 
 import { createTestServer } from './test-helpers.js'
 
-test("core's blob and icon routes are not on the public server", async (t) => {
+test("core's blob, icon and map routes are not on the public server", async (t) => {
   const server = createTestServer(t)
-  await server.listen()
+  await server.ready()
 
   const projectPublicId = await server.comapeo.createProject({ name: 'p' })
   const project = await server.comapeo.getProject(projectPublicId)
@@ -38,6 +38,7 @@ test("core's blob and icon routes are not on the public server", async (t) => {
       mimeType: 'image/svg+xml',
       size: 'small',
     }),
+    await server.comapeo.getMapStyleJsonUrl(),
   ].map((url) => new URL(url))
 
   for (const url of coreUrls) {

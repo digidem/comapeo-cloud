@@ -407,7 +407,8 @@ export default async function routes(
         ...req.body,
       })
 
-      reply.status(201).send('')
+      // @ts-expect-error the 201 has no body
+      reply.status(201).send()
     },
   )
 
