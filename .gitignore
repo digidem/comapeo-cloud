@@ -4,3 +4,5 @@
 /dist/
 /data/
 .env
+
+/test-compat/installed/

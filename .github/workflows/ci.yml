@@ -105,6 +105,25 @@ jobs:
           subject-name: ${{ env.CANDIDATE_REPO }}
           subject-digest: ${{ steps.index.outputs.digest }}
 
+  # Checks that the versions of core in app releases still in use can sync
+  # through the image. It needs no secrets, so it runs on every PR.
+  client-compat:
+    name: client compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: docker build --tag comapeo-cloud:compat .
+      - run: npm run compat:install
+      - run: npm run compat
+        env:
+          SERVER_IMAGE: comapeo-cloud:compat
+
   # Runs core's server e2e tests against the candidate deployed on Fly. Release
   # PRs need it to pass; on main it warns early when core main changes.
   e2e-fly:
