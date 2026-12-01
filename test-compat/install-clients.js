@@ -11,6 +11,7 @@ const installedDir = path.join(import.meta.dirname, 'installed')
 fs.rmSync(installedDir, { recursive: true, force: true })
 
 for (const file of fs.readdirSync(clientsDir)) {
+  if (!file.endsWith('.json')) continue
   const { manifest, lock } = JSON.parse(
     fs.readFileSync(path.join(clientsDir, file), 'utf8'),
   )
@@ -39,10 +40,10 @@ npm(latestDir, 'install', '--no-package-lock')
  */
 function npm(cwd, ...args) {
   console.log(`Installing ${path.basename(cwd)}`)
-  // Every native addon ships prebuilt, so nothing needs an install script
+  // The native addons that the test loads ship prebuilt
   execFileSync(
     'npm',
-    [...args, '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'],
+    [...args, '--ignore-scripts', '--no-audit', '--no-fund'],
     { cwd, stdio: 'inherit' },
   )
 }

@@ -14,18 +14,19 @@ import { promisify } from 'node:util'
 const exec = promisify(execFile)
 
 const SERVER_IMAGE = process.env.SERVER_IMAGE
+assert(SERVER_IMAGE, 'Set SERVER_IMAGE to the image to test')
 const installedDir = path.join(import.meta.dirname, 'installed')
 const clientScript = path.join(import.meta.dirname, 'client.js')
 
 const clients = fs
   .readdirSync(path.join(import.meta.dirname, 'clients'))
+  .filter((file) => file.endsWith('.json'))
   .map((file) => path.basename(file, '.json'))
   .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
   .concat('npm-latest')
 
 for (const client of clients) {
   test(`${client} can add a server and sync through it`, async (t) => {
-    assert(SERVER_IMAGE, 'Set SERVER_IMAGE to the image to test')
     const cwd = path.join(installedDir, client)
     assert(
       fs.existsSync(path.join(cwd, 'node_modules')),
@@ -38,9 +39,8 @@ for (const client of clients) {
         timeout: 3 * 60_000,
       })
     } catch (/** @type {any} */ err) {
-      const serverLogs = await getLogs()
       assert.fail(
-        `${client} failed\n${err.stderr || err.message}\nServer logs:\n${serverLogs}`,
+        `${err.killed ? 'Timed out' : 'Failed'}\n${err.stderr}\nServer logs:\n${await getLogs()}`,
       )
     }
   })
@@ -71,14 +71,6 @@ async function startServer(t, image) {
   const { port } = new URL('http://' + stdout.split('\n')[0])
   const serverBaseUrl = `http://127.0.0.1:${port}/`
 
-  const deadline = Date.now() + 60_000
-  while (!(await isHealthy(serverBaseUrl))) {
-    if (Date.now() > deadline) {
-      throw new Error(`The server did not become healthy`)
-    }
-    await delay(500)
-  }
-
   const getLogs = async () => {
     const { stdout, stderr } = await exec('docker', [
       'logs',
@@ -88,13 +80,25 @@ async function startServer(t, image) {
     ])
     return stdout + stderr
   }
+
+  const deadline = Date.now() + 60_000
+  while (!(await isHealthy(serverBaseUrl))) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `The server did not become healthy. Server logs:\n${await getLogs()}`,
+      )
+    }
+    await delay(500)
+  }
   return { serverBaseUrl, getLogs }
 }
 
 /** @param {string} serverBaseUrl */
 async function isHealthy(serverBaseUrl) {
   try {
-    const res = await fetch(new URL('healthcheck', serverBaseUrl))
+    const res = await fetch(new URL('healthcheck', serverBaseUrl), {
+      signal: AbortSignal.timeout(5_000),
+    })
     return res.ok
   } catch {
     return false

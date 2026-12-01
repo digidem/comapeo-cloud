@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 // Adds a client for a CoMapeo Mobile release to ./clients, with the versions
-// of @comapeo/core and its dependencies that shipped in that release. The
-// manifest and lockfile are kept in one JSON file, not as package.json and
-// package-lock.json, so that dependency scanners don't report versions that
-// are old on purpose.
+// of @comapeo/core and its dependencies that shipped in that release. See
+// docs/development.md.
 //
 // Usage: node test-compat/add-client.js <mobile release tag, e.g. v14.1>
 import { execFileSync } from 'node:child_process'
@@ -29,9 +27,13 @@ if (!coreVersion) throw new Error(`No @comapeo/core in ${source.url}`)
 
 /** @type {Record<string, unknown>} */
 const overrides = { ...source.manifest.overrides }
+/** @type {string[]} */
+let replaced = []
 const shippedSqlite = sourcePackages['node_modules/better-sqlite3']?.version
 if (shippedSqlite && Number(shippedSqlite.split('.')[0]) < 13) {
   overrides['better-sqlite3'] = BETTER_SQLITE3
+  // Version 13 also brings in node-addon-api
+  replaced = ['node_modules/better-sqlite3', 'node_modules/node-addon-api']
 }
 
 const manifest = {
@@ -45,24 +47,24 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'comapeo-compat-'))
 writeJson(path.join(dir, 'package.json'), manifest)
 // npm keeps the versions in an existing lockfile where it still can
 writeJson(path.join(dir, 'package-lock.json'), source.lock)
-execFileSync(
-  'npm',
-  ['install', '--package-lock-only', '--omit=dev', '--ignore-scripts'],
-  { cwd: dir, stdio: 'inherit' },
-)
+execFileSync('npm', ['install', '--package-lock-only'], {
+  cwd: dir,
+  stdio: 'inherit',
+})
 const lock = JSON.parse(
   fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8'),
 )
 fs.rmSync(dir, { recursive: true })
 
-const changed = findChangedVersions(
-  sourcePackages,
-  lock.packages,
-  new Set(Object.keys(overrides)),
+const changed = Object.keys(lock.packages).filter(
+  (location) =>
+    location !== '' &&
+    !replaced.includes(location) &&
+    lock.packages[location].version !== sourcePackages[location]?.version,
 )
 if (changed.length > 0) {
   console.error(
-    `These versions differ from what shipped in ${tag}:\n  ${changed.join('\n  ')}`,
+    `These packages differ from what shipped in ${tag}:\n  ${changed.join('\n  ')}`,
   )
   process.exit(1)
 }
@@ -100,39 +102,6 @@ async function findBackend(mobileTag) {
   ])
   if (!backendManifest || !lock) throw new Error(`No backend at ${url}`)
   return { url, manifest: backendManifest, lock }
-}
-
-/**
- * @param {Record<string, { version?: string }>} shipped
- * @param {Record<string, { version?: string }>} installed
- * @param {Set<string>} overridden
- */
-function findChangedVersions(shipped, installed, overridden) {
-  /** @type {Map<string, Set<string | undefined>>} */
-  const shippedVersions = new Map()
-  for (const [location, { version }] of Object.entries(shipped)) {
-    const name = packageName(location)
-    if (!shippedVersions.has(name)) shippedVersions.set(name, new Set())
-    shippedVersions.get(name)?.add(version)
-  }
-  const changed = []
-  for (const [location, { version }] of Object.entries(installed)) {
-    const name = packageName(location)
-    if (!name || overridden.has(name)) continue
-    // A package that was not shipped at all is a dependency of an override
-    const versions = shippedVersions.get(name)
-    if (versions && !versions.has(version)) {
-      changed.push(
-        `${location}: ${version} (shipped: ${[...versions].join(', ')})`,
-      )
-    }
-  }
-  return changed
-}
-
-/** @param {string} location */
-function packageName(location) {
-  return location.split('node_modules/').pop() ?? ''
 }
 
 /**

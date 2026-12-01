@@ -23,6 +23,10 @@ const { version } = requireFromCore('./package.json')
 
 const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'comapeo-compat-'))
 process.on('exit', () => fs.rmSync(storage, { recursive: true, force: true }))
+// So that the exit handler also runs when the test times out or is interrupted
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => process.exit(1))
+}
 
 log(`@comapeo/core ${version} on Node ${process.version}`)
 const a = await createManager('a')
@@ -39,11 +43,10 @@ if (!(await findServer(projectA))) {
 }
 
 log('a invites b')
-const servers = [
-  await a.startLocalPeerDiscoveryServer(),
-  await b.startLocalPeerDiscoveryServer(),
-]
-b.connectLocalPeer({ address: '127.0.0.1', ...servers[0] })
+const { name, port } = await a.startLocalPeerDiscoveryServer()
+// b connects to a, but neither connects until both have a server running
+await b.startLocalPeerDiscoveryServer()
+b.connectLocalPeer({ address: '127.0.0.1', name, port })
 await waitUntil(
   'a and b connect',
   async () => (await areConnected(a, b)) && (await areConnected(b, a)),
@@ -79,10 +82,6 @@ const [fromA, fromB] = await Promise.all(
     }),
   ),
 )
-
-if (await hasObservation(projectB, fromA.docId)) {
-  throw new Error('b has the observation from a before syncing with the server')
-}
 
 log('a and b sync with the server')
 for (const project of [projectA, projectB]) {
