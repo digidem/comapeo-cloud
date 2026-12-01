@@ -1,6 +1,6 @@
 # @comapeo/cloud
 
-A self-hosted server for [CoMapeo](https://comapeo.app). CoMapeo mobile and desktop apps can add the server to a project and sync with it over the internet, so that devices which never meet in person can still exchange data. The server also offers an HTTP API for reading a project's data.
+A self-hosted server for [CoMapeo](https://comapeo.app). CoMapeo mobile and desktop apps can add the server to a project and sync with it over the internet, so that devices which never meet in person can still exchange data. The server also offers an HTTP API for reading a project's data and adding alerts to it.
 
 ## Deploying CoMapeo Cloud
 
@@ -13,7 +13,6 @@ CoMapeo Cloud is distributed as a Docker image, `ghcr.io/digidem/comapeo-cloud`,
 
 CoMapeo Cloud runs anywhere that can run a container. Whatever the platform, it needs:
 
-- the image, pinned to a version tag;
 - the container's port 8080 exposed over HTTPS, with websocket support (see [HTTPS and reverse proxies](#https-and-reverse-proxies));
 - persistent storage mounted at `/usr/src/app/data`, or wherever `STORAGE_DIR` points, which must survive restarts and upgrades (see [Data and backups](#data-and-backups));
 - `SERVER_BEARER_TOKEN` set to a long random secret, plus any other settings from [Configuration](#configuration).
@@ -29,14 +28,14 @@ docker run -d \
   ghcr.io/digidem/comapeo-cloud:<version>
 ```
 
-The server listens on port 8080 inside the container and keeps all its data in `/usr/src/app/data`. It runs as the unprivileged `node` user (user ID 1000), so a host directory mounted there must be writable by that user, for example with `chown 1000:1000 /path/to/data`. Releases after 0.4.0 also work with a named Docker volume at that path; in 0.4.0 a named volume fails with a permission error.
+The server runs as the unprivileged `node` user (user ID 1000), so a host directory mounted at `/usr/src/app/data` must be writable by that user, for example with `chown 1000:1000 /path/to/data`. Releases after 0.4.0 also work with a named Docker volume at that path; in 0.4.0 a named volume fails with a permission error.
 
 You can also build the image yourself from the [`Dockerfile`](./Dockerfile).
 
 ### Example: CapRover
 
-1. Create an app, and under HTTP Settings enable HTTPS and websocket support.
-2. Under App Configs, set the container HTTP port to 8080, add `/usr/src/app/data` as a persistent directory, and add `SERVER_BEARER_TOKEN` and any other environment variables.
+1. Create an app, and under HTTP Settings enable HTTPS and websocket support and set the container HTTP port to 8080.
+2. Under App Configs, add `/usr/src/app/data` as a persistent directory, and add `SERVER_BEARER_TOKEN` and any other environment variables.
 3. Under Deployment, deploy with the image name `ghcr.io/digidem/comapeo-cloud:<version>`. To upgrade, deploy the new version's image name.
 
 ### Example: fly.io
@@ -74,7 +73,7 @@ The server is configured with environment variables:
 
 ### HTTPS and reverse proxies
 
-The server speaks plain HTTP, and CoMapeo apps expect to reach it over HTTPS, so run it behind a reverse proxy or a platform that terminates TLS (Transport Layer Security). The proxy must pass websocket upgrades through, and must forward the original host and scheme (the `Host` and `X-Forwarded-Proto` headers), because the server builds the address it gives to apps from them.
+The server speaks plain HTTP, and CoMapeo apps expect to reach it over HTTPS, so run it behind a reverse proxy or a platform that terminates TLS (Transport Layer Security). The proxy must pass websocket upgrades through, and must forward the original host and scheme (the `Host` or `X-Forwarded-Host` header, and `X-Forwarded-Proto`), because the server builds the address it gives to apps from them.
 
 ### Health checks
 
