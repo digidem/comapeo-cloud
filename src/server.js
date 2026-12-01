@@ -1,12 +1,11 @@
 import { Type } from '@sinclair/typebox'
 import envSchema from 'env-schema'
-import createFastify from 'fastify'
 
 import crypto from 'node:crypto'
 import fsPromises from 'node:fs/promises'
 import path from 'node:path'
 
-import comapeoServer from './app.js'
+import { createServer } from './app.js'
 
 const DEFAULT_STORAGE = path.join(process.cwd(), 'data')
 const CORE_DIR_NAME = 'core'
@@ -84,24 +83,22 @@ if (!rootKey || rootKey.length !== 16) {
   throw new Error('Root key must be 16 bytes')
 }
 
-const fastify = createFastify({
-  logger: true,
-  trustProxy: true,
-  maxParamLength: 256,
-})
+const fastify = createServer(
+  {
+    serverName: config.SERVER_NAME,
+    serverBearerToken: config.SERVER_BEARER_TOKEN,
+    allowedProjects: config.ALLOWED_PROJECTS,
+    syncInactivityTimeoutMs: config.SYNC_INACTIVITY_TIMEOUT_MS,
+    rootKey,
+    coreStorage,
+    dbFolder,
+    projectMigrationsFolder,
+    clientMigrationsFolder,
+  },
+  { logger: true, trustProxy: true },
+)
 process.on('unhandledRejection', (err) => {
   fastify.log.error({ err }, 'unhandled promise rejection')
-})
-fastify.register(comapeoServer, {
-  serverName: config.SERVER_NAME,
-  serverBearerToken: config.SERVER_BEARER_TOKEN,
-  allowedProjects: config.ALLOWED_PROJECTS,
-  syncInactivityTimeoutMs: config.SYNC_INACTIVITY_TIMEOUT_MS,
-  rootKey,
-  coreStorage,
-  dbFolder,
-  projectMigrationsFolder,
-  clientMigrationsFolder,
 })
 
 // Polled every 30s by Docker and Fly, so don't log each request

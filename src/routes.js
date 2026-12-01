@@ -16,7 +16,7 @@ import * as schemas from './schemas.js'
 import { HEX_STRING_32_BYTES } from './schemas.js'
 import { wsCoreReplicator } from './ws-core-replicator.js'
 
-/** @import { FastifyInstance, FastifyPluginAsync, FastifyRequest, RawServerDefault } from 'fastify' */
+/** @import { FastifyError, FastifyInstance, FastifyPluginAsync, FastifyRequest, RawServerDefault } from 'fastify' */
 /** @import { TypeBoxTypeProvider } from '@fastify/type-provider-typebox' */
 /** @import { MapeoDoc } from '@comapeo/core/schema.js' */
 /** @import { MapeoProject } from '@comapeo/core' */
@@ -84,7 +84,7 @@ export default async function routes(
     }
   }
 
-  fastify.setErrorHandler((error, _req, reply) => {
+  fastify.setErrorHandler((/** @type {FastifyError} */ error, _req, reply) => {
     /** @type {number} */
     let statusCode = error.statusCode || 500
     if (
@@ -226,7 +226,7 @@ export default async function routes(
       const baseUrl = req.baseUrl.toString()
 
       const existingDeviceInfo = this.comapeo.getDeviceInfo()
-      // We don't set device info until this point. We trust that `req.hostname`
+      // We don't set device info until this point. We trust that `req.host`
       // is the hostname we want clients to use to sync to the server.
       if (
         existingDeviceInfo.deviceType === 'device_type_unspecified' ||
@@ -407,7 +407,7 @@ export default async function routes(
         ...req.body,
       })
 
-      reply.status(201).send()
+      reply.status(201).send('')
     },
   )
 
@@ -429,7 +429,7 @@ export default async function routes(
           ),
         }),
         response: {
-          200: {},
+          200: Type.Unknown(),
           '4xx': schemas.errorResponse,
         },
       },
@@ -501,7 +501,7 @@ export default async function routes(
           ),
         }),
         response: {
-          200: {},
+          200: Type.Unknown(),
           '4xx': schemas.errorResponse,
         },
       },
