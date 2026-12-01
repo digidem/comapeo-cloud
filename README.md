@@ -103,4 +103,4 @@ See [docs/development.md](./docs/development.md) for working on the code and [do
 
 ## License
 
-Copyright © 2022–2026 Awana Digital. CoMapeo Cloud is free software, licensed under the [GNU Affero General Public License version 3](./LICENSE) or any later version. If you run a modified version as a service, the license requires you to offer its users the source code of your version. Releases up to and including 1.0.0-next.0 were published under the MIT license.
+Copyright © 2022–2026 Awana Digital. CoMapeo Cloud is free software, licensed under the [GNU Affero General Public License version 3](./LICENSE) or any later version. If you run a modified version as a service, the license requires you to offer its users the source code of your version. Releases up to and including 1.0.0-next.1 were published under the MIT license.
