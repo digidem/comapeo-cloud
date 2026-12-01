@@ -26,7 +26,7 @@ Choose `prerelease`, `prepatch`, `preminor` or `premajor`. The version becomes `
 
 ## Approval
 
-The approvers are `gmaclennan` and `RangerMauve`. The list is set as the required reviewers of the `release` environment in the repository settings.
+The approvers are the required reviewers of the `release` environment, listed under Settings → Environments → `release` in the repository.
 
 This approval is the only control on who can publish. Pull requests need no approving review, so anyone with write access can start a release and merge its pull request, but only an approver can let the `publish` job run. An approver can approve a release they started themselves.
 
