@@ -6,12 +6,13 @@ import test from 'node:test'
 
 import { createTestServer } from './test-helpers.js'
 
-test("core's own routes are not served publicly", async (t) => {
+test("core's blob and icon routes are not on the public server", async (t) => {
   const server = createTestServer(t)
   await server.listen()
 
   const projectPublicId = await server.comapeo.createProject({ name: 'p' })
   const project = await server.comapeo.getProject(projectPublicId)
+
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'comapeo-cloud-test-'))
   t.after(() => fs.rm(dir, { recursive: true, force: true }))
   const filePath = path.join(dir, 'original.jpg')
@@ -20,15 +21,29 @@ test("core's own routes are not served publicly", async (t) => {
     { original: filePath },
     { mimeType: 'image/jpeg' },
   )
-  const blobUrl = new URL(
+  const icon = await project.$icons.create({
+    name: 'icon',
+    variants: [
+      {
+        mimeType: 'image/svg+xml',
+        size: 'small',
+        blob: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+      },
+    ],
+  })
+
+  const coreUrls = [
     await project.$blobs.getUrl({ ...blob, variant: 'original' }),
-  )
+    await project.$icons.getIconUrl(icon.docId, {
+      mimeType: 'image/svg+xml',
+      size: 'small',
+    }),
+  ].map((url) => new URL(url))
 
-  assert.equal(blobUrl.hostname, '127.0.0.1')
-  assert.equal((await fetch(blobUrl)).status, 200)
-
-  for (const url of [blobUrl.pathname, '/maps/style.json']) {
-    const response = await server.inject({ method: 'GET', url })
-    assert.equal(response.statusCode, 404, url)
+  for (const url of coreUrls) {
+    assert.equal(url.hostname, '127.0.0.1')
+    assert.equal((await fetch(url)).status, 200, url.pathname)
+    const response = await server.inject({ method: 'GET', url: url.pathname })
+    assert.equal(response.statusCode, 404, url.pathname)
   }
 })
