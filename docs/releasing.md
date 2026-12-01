@@ -5,13 +5,13 @@ A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the 
 ## Cutting a release
 
 1. Check that CI on `main` is green, including `e2e (fly)`.
-2. Start the workflow from `main` and choose the size of the version bump:
+2. Start the workflow from `main` and choose the size of the version bump. [versioning.md](./versioning.md) defines what makes a release major, minor or patch.
 
    ```sh
    gh workflow run release.yml --ref main -f semver=minor
    ```
 
-   `auto` lets optic choose the bump. Optic bumps the version in `package.json`, pushes a `release/v<version>` branch, creates a draft GitHub release with generated notes, and opens a pull request titled `[OPTIC-RELEASE-AUTOMATION] release/v<version>`.
+   `auto` lets optic choose the bump from the commit types, which know nothing of that policy, so choose it yourself for anything but a patch. Optic bumps the version in `package.json`, pushes a `release/v<version>` branch, creates a draft GitHub release with generated notes, and opens a pull request titled `[OPTIC-RELEASE-AUTOMATION] release/v<version>`.
 
 3. Wait for CI on the release pull request. This is the one kind of pull request that runs `e2e (fly)`, so it takes longer than usual. If `main` moves in the meantime, update the branch; CI runs again on the new head.
 4. Read the draft release notes and edit them if needed. Leave the pull request's title and description alone: optic reads both when publishing, and the publish job only runs while the title keeps its prefix.
