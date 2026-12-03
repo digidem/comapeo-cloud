@@ -5,18 +5,30 @@ description: >-
 
 inputs:
   core-main:
-    description: Test against core main instead of the pinned release
+    description: Test against core main instead of its latest release
     default: 'false'
 
 runs:
   using: composite
   steps:
+    # Core's latest release, so an unrelated change in core main can't fail PRs.
+    # releases/latest skips prereleases such as the v9 alphas.
+    - id: core-ref
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CORE_MAIN: ${{ inputs.core-main }}
+      run: |
+        if [ "$CORE_MAIN" = true ]; then
+          ref=main
+        else
+          ref=$(gh api repos/digidem/comapeo-core/releases/latest --jq .tag_name)
+        fi
+        echo "ref=$ref" >> "$GITHUB_OUTPUT"
     - uses: actions/checkout@v7
       with:
         repository: digidem/comapeo-core
-        # Core's latest release, so an unrelated change in core main can't fail PRs.
-        # Bump it when core releases.
-        ref: ${{ inputs.core-main == 'true' && 'main' || 'v8.0.1' }}
+        ref: ${{ steps.core-ref.outputs.ref }}
         path: core
         persist-credentials: false
     - uses: actions/setup-node@v7
