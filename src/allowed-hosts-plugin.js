@@ -14,7 +14,7 @@ const comapeoPlugin = async (fastify, { allowedHosts }) => {
 
   const allowedHostsSet = new Set(allowedHosts)
   fastify.addHook('onRequest', async (req) => {
-    if (!allowedHostsSet.has(req.hostname)) {
+    if (!allowedHostsSet.has(req.host)) {
       throw fastify.httpErrors.forbidden('Forbidden')
     }
   })
