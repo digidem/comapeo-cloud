@@ -146,6 +146,10 @@ jobs:
           path: cloud
           persist-credentials: false
       - uses: ./cloud/.github/actions/core-e2e
+        with:
+          # Release PRs test against the pinned release like other PRs; pushes
+          # to main and manual runs use core main as early warning
+          core-main: ${{ github.event_name != 'pull_request' }}
       - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master
       - name: Run core's server tests
         working-directory: core

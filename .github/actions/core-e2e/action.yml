@@ -3,14 +3,20 @@ description: >-
   Checks out @comapeo/core into ./core and installs it with this repo's
   package, packed from ./cloud, in place of its @comapeo/cloud dependency.
 
+inputs:
+  core-main:
+    description: Test against core main instead of the pinned release
+    default: 'false'
+
 runs:
   using: composite
   steps:
     - uses: actions/checkout@v7
       with:
         repository: digidem/comapeo-core
-        # TODO: back to main once digidem/comapeo-core#1393 merges
-        ref: test/cloud-compat
+        # Core's latest release, so an unrelated change in core main can't fail PRs.
+        # Bump it when core releases.
+        ref: ${{ inputs.core-main == 'true' && 'main' || 'v8.0.1' }}
         path: core
         persist-credentials: false
     - uses: actions/setup-node@v7
