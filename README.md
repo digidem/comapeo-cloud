@@ -1,21 +1,19 @@
 # @comapeo/cloud
 
-A self-hosted server for [CoMapeo](https://comapeo.app). CoMapeo mobile and desktop apps can add the server to a project and sync with it over the internet, so that devices which never meet in person can still exchange data. The server also offers an HTTP API for reading a project's data and adding alerts to it.
+A self-hosted server for [CoMapeo](https://comapeo.app). CoMapeo mobile and desktop apps can add the server to a project and sync with it over the internet, so that devices which never meet in person can still exchange data. The server also has an HTTP API for reading a project's data and adding alerts to it.
 
 ## Deploying CoMapeo Cloud
 
-CoMapeo Cloud is distributed as a Docker image, `ghcr.io/digidem/comapeo-cloud`, for `linux/amd64` and `linux/arm64`. Tags follow the release version, for example `1.2.3`, `1.2`, `1` and `latest`. Prereleases are tagged with their version and `next`. For anything you depend on, use a version tag in place of `latest`, so that upgrades happen when you choose; [docs/versioning.md](./docs/versioning.md#which-image-tag-to-use) explains the choice.
-
-> [!NOTE]
-> Images up to 0.4.0 were published on Docker Hub as `communityfirst/comapeo-cloud`. Newer releases are only published to GitHub's container registry. To move, replace `communityfirst/comapeo-cloud` with `ghcr.io/digidem/comapeo-cloud` wherever you pull the image; the data directory is unchanged.
-
-### What a deployment needs
-
-CoMapeo Cloud runs anywhere that can run a container. Whatever the platform, it needs:
+CoMapeo Cloud is distributed as a Docker image, `ghcr.io/digidem/comapeo-cloud`, for `linux/amd64` and `linux/arm64`. It runs anywhere that can run a container, and needs:
 
 - the container's port 8080 exposed over HTTPS, with websocket support (see [HTTPS and reverse proxies](#https-and-reverse-proxies));
-- persistent storage mounted at `/usr/src/app/data`, or wherever `STORAGE_DIR` points, which must survive restarts and upgrades (see [Data and backups](#data-and-backups));
-- `SERVER_BEARER_TOKEN` set to a long random secret, plus any other settings from [Configuration](#configuration).
+- persistent storage mounted at `/usr/src/app/data`, or wherever `STORAGE_DIR` points (see [Data and backups](#data-and-backups));
+- `SERVER_BEARER_TOKEN` set to a long random secret (see [Configuration](#configuration)).
+
+Use a version tag such as `1.2.3` or `1` in place of `latest`, so that upgrades happen when you choose. [docs/versioning.md](./docs/versioning.md#which-image-tag-to-use) explains the tags.
+
+> [!NOTE]
+> Images up to 0.4.0 were published on Docker Hub as `communityfirst/comapeo-cloud`. Newer releases are only on GitHub's container registry. To move, replace the image name wherever you pull it; the data directory is unchanged.
 
 ### Example: Docker
 
@@ -28,9 +26,7 @@ docker run -d \
   ghcr.io/digidem/comapeo-cloud:<version>
 ```
 
-The server runs as the unprivileged `node` user (user ID 1000), so a host directory mounted at `/usr/src/app/data` must be writable by that user, for example with `chown 1000:1000 /path/to/data`. Releases after 0.4.0 also work with a named Docker volume at that path; in 0.4.0 a named volume fails with a permission error.
-
-You can also build the image yourself from the [`Dockerfile`](./Dockerfile).
+The server runs as the unprivileged `node` user (user ID 1000), so a host directory mounted as the data directory must be writable by that user, for example with `chown 1000:1000 /path/to/data`. A named Docker volume also works, in releases after 0.4.0.
 
 ### Example: CapRover
 
@@ -49,12 +45,10 @@ flyctl secrets set SERVER_BEARER_TOKEN=<your-secret> --app <your-app-name>
 flyctl deploy --app <your-app-name> --image ghcr.io/digidem/comapeo-cloud:<version> -e ALLOWED_PROJECTS=10
 ```
 
-Change `primary_region` in `fly.toml` first if you want a region nearer your users. The server is then at `https://<your-app-name>.fly.dev`. Always pass `--image`: without it, flyctl builds from a `Dockerfile` in the current directory instead of using a released image.
-
-To delete the app, run `flyctl apps destroy <your-app-name>`.
+Change `primary_region` in `fly.toml` first if you want a region nearer your users. The server is then at `https://<your-app-name>.fly.dev`. Always pass `--image`: without it, flyctl builds from a `Dockerfile` in the current directory.
 
 > [!WARNING]
-> Deleting the app permanently deletes its data. Projects that added the server will no longer be able to sync with it.
+> `flyctl apps destroy <your-app-name>` deletes the app and, permanently, its data. Projects that added the server will no longer be able to sync with it.
 
 ### Configuration
 
@@ -73,30 +67,30 @@ The server is configured with environment variables:
 
 ### HTTPS and reverse proxies
 
-The server speaks plain HTTP, and CoMapeo apps expect to reach it over HTTPS, so run it behind a reverse proxy or a platform that terminates TLS (Transport Layer Security). The proxy must pass websocket upgrades through, and must forward the original host and scheme (the `Host` or `X-Forwarded-Host` header, and `X-Forwarded-Proto`), because the server builds the address it gives to apps from them.
+The server speaks plain HTTP, and CoMapeo apps expect to reach it over HTTPS, so run it behind a reverse proxy or a platform that provides HTTPS. The proxy must pass websocket upgrades through, and must forward the original host and scheme (the `Host` or `X-Forwarded-Host` header, and `X-Forwarded-Proto`), because the server builds the address it gives to apps from them. The server trusts those headers from anyone, so it should only be reachable through the proxy.
 
 ### Health checks
 
-`GET /healthcheck` returns 200 when the server is ready. `GET /info` returns the server's name, its device ID, and the versions of the server and of `@comapeo/core` it is built on (see [Compatibility with CoMapeo apps](#compatibility-with-comapeo-apps)). Images after 0.4.0 include a Docker `HEALTHCHECK`, so `docker ps` shows whether the container is healthy.
+`GET /healthcheck` returns 200 when the server is ready. Images after 0.4.0 include a Docker `HEALTHCHECK`, so `docker ps` shows whether the container is healthy.
 
 ### Data and backups
 
-Everything the server needs is in the storage directory: its identity key and the data of each project. Back up the whole directory. If it is lost, the server comes back with a new identity, and projects that added the old one will no longer be able to sync with it.
+Everything the server needs is in the storage directory: its identity key and the data of each project. Back up the whole directory; to be sure of a consistent copy, stop the server while you copy it. If it is lost, the server comes back with a new identity, and projects that added the old one will no longer be able to sync with it.
 
 ### Upgrading
 
 Pull the new image and recreate the container with the same data directory. The server applies any database changes when it starts.
 
-The [versioning policy](./docs/versioning.md) says what a patch, minor or major release can change, which versions of the CoMapeo apps a server supports, and how security fixes are released. Read the [release notes](https://github.com/digidem/comapeo-cloud/releases) before a major upgrade.
+The [versioning policy](./docs/versioning.md) says what a patch, minor or major release can change. Read the [release notes](https://github.com/digidem/comapeo-cloud/releases) before a major upgrade.
 
 ### Compatibility with CoMapeo apps
 
-The server and the apps are released separately, so a server may be newer or older than the apps that sync with it.
+The server and the apps are released separately, so either may be newer than the other.
 
-- **Apps a server supports.** Every release from 1.0.0 supports CoMapeo Mobile from v8.3 and CoMapeo Desktop from v3.0. Support for an app version is only dropped in a major release, after notice. [docs/versioning.md](./docs/versioning.md#supported-client-versions) lists the version of `@comapeo/core` in each of those apps; it is what decides whether an app can sync.
-- **Servers the apps support.** New app releases are expected to sync with every server from 0.4.0 onwards. Before each `@comapeo/core` release, it is tested against the newest patch of each server minor version since 0.4.0. Versions before 0.4.0 are not supported.
+- Every server release from 1.0.0 supports CoMapeo Mobile from v8.3 and CoMapeo Desktop from v3.0. Support for an app version is only dropped in a major release, after notice. See [supported client versions](./docs/versioning.md#supported-client-versions).
+- New app releases are expected to sync with every server from 0.4.0 onwards.
 
-To see what a server is running, open `https://<your-server>/info`. It needs no token, so anyone who can reach the server can see its version:
+`GET /info` reports what a server is running. It needs no token, so anyone who can reach the server can see its version:
 
 ```json
 {
@@ -108,11 +102,11 @@ To see what a server is running, open `https://<your-server>/info`. It needs no 
 }
 ```
 
-Older releases do not report `versions`.
+Releases before 1.0.0 do not report `versions`.
 
 ### Verifying an image
 
-Releases after 0.4.0 are built by this repository's automated build and carry a signed record of that, which you can check with the GitHub command-line tool:
+Releases after 0.4.0 carry a signed record that this repository's automated build made them, which you can check with the GitHub command-line tool:
 
 ```sh
 gh attestation verify oci://ghcr.io/digidem/comapeo-cloud:<version> --repo digidem/comapeo-cloud
@@ -120,7 +114,7 @@ gh attestation verify oci://ghcr.io/digidem/comapeo-cloud:<version> --repo digid
 
 ## Development
 
-See [docs/development.md](./docs/development.md) for working on the code and [docs/releasing.md](./docs/releasing.md) for how releases are made. Notes for coding agents are in [AGENTS.md](./AGENTS.md).
+See [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request, [docs/development.md](./docs/development.md) for working on the code, and [docs/releasing.md](./docs/releasing.md) for how releases are made.
 
 ## License
 
