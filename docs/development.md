@@ -143,6 +143,8 @@ Every job name is a required check in the branch ruleset for `main` (a skipped j
 
 Commit and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/), for example `fix: close idle sync websockets`. Pull requests are squash-merged, so the pull request title becomes the commit on `main` and a line in the release notes; write it for someone reading those notes.
 
+The pull request template has a "Notes for deployers" section. Fill it in for anything a person running a server would notice or must act on, in words they would understand, and say which kind of release it needs under [versioning.md](./versioning.md). The release notes are written from these sections, as [releasing.md](./releasing.md#release-notes) describes.
+
 ## Dependency updates
 
 Dependabot opens pull requests weekly, as configured in `.github/dependabot.yml`. `@comapeo/core` always gets its own pull request, because a core update can change sync behaviour and the schemas that `src/datatypes` is generated from; run `npm run build` and `npm run format` on that branch and commit any diff. Major updates of Node are ignored, since moving to a new Node version is done by hand.

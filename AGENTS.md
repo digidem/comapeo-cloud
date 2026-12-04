@@ -20,7 +20,8 @@ Use the Node version in `.nvmrc`.
 - `.dockerignore` is an allowlist. A new file the server needs at runtime outside `src/` must be added to both it and the `Dockerfile`.
 - In the image, `/usr/src/app/data` is the only directory the server can write to, and the README documents it as the volume path.
 - Environment variables are defined in the schema in `src/server.js`. When one changes, update the table in `README.md`.
-- Commit and pull request titles follow Conventional Commits (`fix(docker): …`); release notes are built from them.
+- Commit and pull request titles follow Conventional Commits (`fix(docker): …`); release notes are built from them and from the "Notes for deployers" section of each pull request.
+- [docs/versioning.md](./docs/versioning.md) lists what self-hosters are promised won't change outside a major release. Check a change against it, and say in the pull request if it is breaking.
 - Leave `version` in `package.json` and publishing to the release workflow.
 
 ## Further reading
