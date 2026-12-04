@@ -4,6 +4,8 @@ import {
   keyToPublicId as projectKeyToPublicId,
 } from '@comapeo/crypto'
 import { generate } from '@mapeo/mock-data'
+import { Ajv } from 'ajv'
+import addFormats from 'ajv-formats'
 import createFastifyV4 from 'fastify-v4'
 import RAM from 'random-access-memory'
 
@@ -63,6 +65,7 @@ export function createTestServer(t, serverOptions) {
     ...serverOptions,
   })
   t.after(() => server.close())
+  checkResponsesMatchSchemas(t, server)
   Object.defineProperty(server, 'deviceId', {
     get() {
       return km.getIdentityKeypair().publicKey.toString('hex')
@@ -70,6 +73,79 @@ export function createTestServer(t, serverOptions) {
   })
   // @ts-expect-error
   return server
+}
+
+/**
+ * Fastify serialises a response to fit its schema without validating it, so a
+ * handler that returns the wrong shape gets it coerced. This checks every JSON
+ * response of the test server against its schema, and that serialising changed
+ * nothing except leaving out fields the schema forbids and filling in the
+ * schema's defaults.
+ *
+ * @param {TestContext} t
+ * @param {FastifyInstance} server
+ */
+function checkResponsesMatchSchemas(t, server) {
+  /** @type {WeakMap<object, unknown>} */
+  const expectedBodies = new WeakMap()
+  /** @type {string[]} */
+  const problems = []
+
+  server.addHook('preSerialization', async (req, reply, payload) => {
+    /** @type {Record<string, object> | undefined} */
+    const schemas = /** @type {any} */ (req.routeOptions.schema?.response)
+    const status = reply.statusCode
+    const schema = schemas?.[status] ?? schemas?.[`${String(status)[0]}xx`]
+    if (!schema) return payload
+
+    const expected = JSON.parse(JSON.stringify(payload))
+    const validate = getValidator(schema)
+    if (!validate(expected)) {
+      const route = `${req.method} ${req.routeOptions.url} ${status}`
+      for (const { instancePath, message } of validate.errors ?? []) {
+        problems.push(`${route}: ${instancePath || '/'} ${message}`)
+      }
+    }
+    expectedBodies.set(reply, expected)
+    return payload
+  })
+
+  server.addHook('onSend', async (req, reply, body) => {
+    if (expectedBodies.has(reply) && typeof body === 'string') {
+      try {
+        assert.deepEqual(JSON.parse(body), expectedBodies.get(reply))
+      } catch (err) {
+        const route = `${req.method} ${req.routeOptions.url}`
+        problems.push(`${route}: serialising changed the response\n${err}`)
+      }
+    }
+    return body
+  })
+
+  t.after(() =>
+    assert.deepEqual(problems, [], 'responses do not match their schemas'),
+  )
+}
+
+/** @type {WeakMap<object, import('ajv').ValidateFunction>} */
+const validators = new WeakMap()
+
+/** @param {object} schema */
+function getValidator(schema) {
+  let validate = validators.get(schema)
+  if (!validate) {
+    // One instance per schema: core's schemas have an `$id`, and the list and
+    // single-document routes both contain the same one.
+    const ajv = new Ajv({
+      strict: false,
+      removeAdditional: true,
+      useDefaults: true,
+    })
+    addFormats.default(ajv)
+    validate = ajv.compile(schema)
+    validators.set(schema, validate)
+  }
+  return validate
 }
 
 export const randomHex = (length = 32) =>
