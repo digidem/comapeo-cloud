@@ -49,6 +49,10 @@ The list changes in two ways.
 - **A new app release adds a line.** Its core version is added to the test when the app ships, and this table is updated. If the server needs a change to work with a new app, that goes out in a minor or patch release, and its notes say which app versions need it.
 - **An old version is removed only in a major release**, after a [deprecation](#deprecations). We expect to do this rarely, since people in the field often cannot update their apps.
 
+In the other direction, new releases of `@comapeo/core`, and the apps built on it, are expected to sync with every server from 0.4.0 onwards. That is a promise made by core rather than by this server: core tests each release against the newest patch of each server minor version since 0.4.0. [compatibility-testing.md](./compatibility-testing.md) describes both sets of tests.
+
+`GET /info` reports the server's version and its `@comapeo/core` version, so that a mismatch can be diagnosed without access to the server. The [README](../README.md#compatibility-with-comapeo-apps) names the oldest supported app versions, and is updated with this table when they change.
+
 ## Deprecations
 
 Before anything covered by [What counts as a breaking change](#what-counts-as-a-breaking-change) is removed, it is deprecated: a minor release announces it under a "Deprecated" heading in its notes, saying what will go, what to use in its place and the earliest date it will be removed. The deprecated thing keeps working for the rest of that major version. It is removed no sooner than the next major release, and no sooner than three months after the announcement; for a client version, no sooner than six months.

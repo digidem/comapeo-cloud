@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Starts the image, checks it serves requests and keeps its identity across a
-# restart, then checks it shuts down cleanly on `docker stop`.
+# Starts the image, checks it serves requests, reports the version in
+# package.json and keeps its identity across a restart, then checks it shuts down cleanly on `docker stop`.
 #
 # Usage: smoke-test-image.sh <image>
 
@@ -50,6 +50,14 @@ docker run --detach --name "$name" \
 wait_for_healthy
 first_id=$(device_id) || fail 'GET /info failed'
 echo "Healthy, device ID $first_id"
+
+# Run from the checkout the image was built from
+expected_version=$(jq -er .version package.json)
+version=$(curl -fsS "http://localhost:$port/info" |
+	jq -er '.data.versions["@comapeo/cloud"]') || fail 'No version in GET /info'
+[ "$version" = "$expected_version" ] ||
+	fail "Image reports version $version, package.json has $expected_version"
+echo "Reports version $version"
 
 # The device ID comes from the root key in STORAGE_DIR, so it only survives a
 # restart if the data volume, at the path the README documents, is writable.

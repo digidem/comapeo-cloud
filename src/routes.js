@@ -36,6 +36,16 @@ const BASE32_STRING_32_BYTES = Type.String({ pattern: BASE32_REGEX_32_BYTES })
 
 const INDEX_HTML_PATH = new URL('./static/index.html', import.meta.url)
 
+const VERSIONS = {
+  '@comapeo/cloud': readPackageVersion(
+    new URL('../package.json', import.meta.url),
+  ),
+  // core's exports don't include its package.json
+  '@comapeo/core': readPackageVersion(
+    new URL('../package.json', import.meta.resolve('@comapeo/core')),
+  ),
+}
+
 const SUPPORTED_ATTACHMENT_TYPES = new Set(
   /** @type {const} */ (['photo', 'audio']),
 )
@@ -121,6 +131,10 @@ export default async function routes(
             data: Type.Object({
               deviceId: Type.String(),
               name: Type.String(),
+              versions: Type.Object({
+                '@comapeo/cloud': Type.String(),
+                '@comapeo/core': Type.String(),
+              }),
             }),
           }),
         },
@@ -132,7 +146,7 @@ export default async function routes(
     function () {
       const { deviceId, name } = this.comapeo.getDeviceInfo()
       return {
-        data: { deviceId, name: name || serverName },
+        data: { deviceId, name: name || serverName, versions: VERSIONS },
       }
     },
   )
@@ -784,4 +798,14 @@ async function ensureProjectExists(fastify, req) {
     }
     throw e
   }
+}
+
+/**
+ * @param {URL} packageJsonUrl
+ * @returns {string}
+ */
+function readPackageVersion(packageJsonUrl) {
+  const { version } = JSON.parse(fs.readFileSync(packageJsonUrl, 'utf8'))
+  assert(typeof version === 'string', `No version in ${packageJsonUrl}`)
+  return version
 }

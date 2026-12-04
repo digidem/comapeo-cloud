@@ -77,7 +77,7 @@ The server speaks plain HTTP, and CoMapeo apps expect to reach it over HTTPS, so
 
 ### Health checks
 
-`GET /healthcheck` returns 200 when the server is ready. `GET /info` returns the server's name and device ID. Images after 0.4.0 include a Docker `HEALTHCHECK`, so `docker ps` shows whether the container is healthy.
+`GET /healthcheck` returns 200 when the server is ready. `GET /info` returns the server's name, its device ID, and the versions of the server and of `@comapeo/core` it is built on (see [Compatibility with CoMapeo apps](#compatibility-with-comapeo-apps)). Images after 0.4.0 include a Docker `HEALTHCHECK`, so `docker ps` shows whether the container is healthy.
 
 ### Data and backups
 
@@ -88,6 +88,27 @@ Everything the server needs is in the storage directory: its identity key and th
 Pull the new image and recreate the container with the same data directory. The server applies any database changes when it starts.
 
 The [versioning policy](./docs/versioning.md) says what a patch, minor or major release can change, which versions of the CoMapeo apps a server supports, and how security fixes are released. Read the [release notes](https://github.com/digidem/comapeo-cloud/releases) before a major upgrade.
+
+### Compatibility with CoMapeo apps
+
+The server and the apps are released separately, so a server may be newer or older than the apps that sync with it.
+
+- **Apps a server supports.** Every release from 1.0.0 supports CoMapeo Mobile from v8.3 and CoMapeo Desktop from v3.0. Support for an app version is only dropped in a major release, after notice. [docs/versioning.md](./docs/versioning.md#supported-client-versions) lists the version of `@comapeo/core` in each of those apps; it is what decides whether an app can sync.
+- **Servers the apps support.** New app releases are expected to sync with every server from 0.4.0 onwards. Before each `@comapeo/core` release, it is tested against the newest patch of each server minor version since 0.4.0. Versions before 0.4.0 are not supported.
+
+To see what a server is running, open `https://<your-server>/info`. It needs no token, so anyone who can reach the server can see its version:
+
+```json
+{
+  "data": {
+    "deviceId": "…",
+    "name": "CoMapeo Server",
+    "versions": { "@comapeo/cloud": "1.0.0", "@comapeo/core": "8.0.1" }
+  }
+}
+```
+
+Older releases do not report `versions`.
 
 ### Verifying an image
 
