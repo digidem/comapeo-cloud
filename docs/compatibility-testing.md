@@ -77,7 +77,7 @@ The table of supported client versions in [versioning.md](./versioning.md#suppor
 
 ## Which versions are in the lists
 
-**Clients.** Every core version that shipped in a CoMapeo Mobile release since v8.3 or a Desktop release since v3.0, as [versioning.md](./versioning.md#supported-client-versions) promises. A release that shipped a core already in the list, but overrode one of the packages that carry the sync protocol, gets its own entry too: mobile v13.1 pins `@hyperswarm/secret-stream`, so it and Desktop v3.0 are separate entries for core 7.4.0. A client is removed only when support for it is dropped, which the policy allows only in a major server release after a deprecation. We have no figures for which app versions are in use, so the list follows the policy rather than a guess.
+**Clients.** Every core version that shipped in a CoMapeo Mobile release since v8.3 or a Desktop release since v3.0, as [versioning.md](./versioning.md#supported-client-versions) promises. Each entry also pins `@hyperswarm/secret-stream`, which sets up the encrypted connection, to the version the app shipped, so a release that shipped a core already in the list with a different `secret-stream` gets its own entry: mobile v13.1 and Desktop v3.0 are separate entries for core 7.4.0. A client is removed only when support for it is dropped, which the policy allows only in a major server release after a deprecation. We have no figures for which app versions are in use, so the list follows the policy rather than a guess.
 
 **Servers.** From the oldest supported version, 0.4.0, the newest patch release of each minor version. Prereleases are left out: they exist to try the release workflow, not to run servers people use. A pending release is better covered by the nightly run of both `main` branches, which also has the commits made since the last prerelease.
 
@@ -105,7 +105,7 @@ A core release that no app has shipped yet counts as released from the day it is
 ## Not covered
 
 - **Real devices.** Clients run on Node on a CI runner, not in the app, with one substitution (`better-sqlite3` 13 for 11) and without the patches the apps apply to their dependencies.
-- **Exact dependency versions.** A client is a version of core plus the few overrides its app set. Its other dependencies are the newest that core's version ranges allow today, not what the app locked. Today that changes `@hyperswarm/secret-stream`, `protomux` and `ws` by minor or patch versions in older clients; `hypercore`, `corestore` and `@comapeo/schema` match what shipped.
+- **Exact dependency versions.** A client is a version of core and `@hyperswarm/secret-stream`, plus any other overrides its app set. Its other dependencies are the newest that core's version ranges allow today, not what the app locked. Today that changes `protomux` and `ws` by minor or patch versions; `hypercore`, `corestore` and `@comapeo/schema` match what shipped.
 - **Old clients on Fly.** Only the current core is tested on Fly.
 - **Mixed pairs.** Both devices in a test run the same core. An old and a new app syncing through one server is not tested.
 - **Upgrading a server in place.** No test starts an old server, fills its data directory, and then starts the new one on the same data.
