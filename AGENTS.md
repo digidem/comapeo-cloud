@@ -28,3 +28,4 @@ Use the Node version in `.nvmrc`.
 
 - [docs/development.md](./docs/development.md) explains the layout, the tests and how continuous integration (CI) fits together. Read it before changing a workflow or a CI script.
 - [docs/releasing.md](./docs/releasing.md) covers releases, failed publishes and security patches. Read it before touching `release.yml` or `tested-image.sh`.
+- [docs/compatibility-testing.md](./docs/compatibility-testing.md) says which app and core versions are tested against the server, and how the lists of them are kept current. Read it before changing `test-compat/`, the e2e jobs or `compat-watch.yml`.

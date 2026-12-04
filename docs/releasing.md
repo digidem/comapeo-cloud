@@ -18,7 +18,7 @@ A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the 
 5. Squash-merge the pull request. The `publish` job starts and waits for approval.
 6. An approver opens the run's page, chooses "Review deployments" and approves the `release` environment (see [Approval](#approval)). The job then publishes the image tags, then the npm package, then the GitHub release.
 
-After a release that is not a prerelease, add its image to the list in `@comapeo/core`'s `.github/workflows/server-release-test.yml`. Core tests each of its own changes against the server versions in that list, and its release pull requests fail until the latest release is there.
+After a release that is not a prerelease, a weekly workflow in `@comapeo/core` adds it to core's list of servers to test against (see [compatibility-testing.md](./compatibility-testing.md#the-lists-and-who-keeps-them-current)). Core's release pull requests fail until it is there, so to release core sooner, run `gh workflow run server-images.yml -R digidem/comapeo-core`.
 
 To abandon a release before merging, close the pull request. Optic deletes the draft release and the branch.
 

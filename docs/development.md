@@ -36,6 +36,8 @@ npm test
 
 This runs Prettier, ESLint, the TypeScript check and the tests in `test/` in parallel. The tests use Node's built-in test runner against an in-memory server, so they need no setup. To run one file, use `node --test test/sync-endpoint.js`.
 
+The tests below check that the server keeps working with the apps and with `@comapeo/core`. [compatibility-testing.md](./compatibility-testing.md) explains which versions are tested against which, in this repository and in core, and why.
+
 ### Image smoke test
 
 ```sh
