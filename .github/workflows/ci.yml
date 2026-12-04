@@ -54,6 +54,20 @@ jobs:
             *) echo "::$LEVEL::Could not check the app releases; see this step's log" ;;
           esac
           [ "$LEVEL" = warning ]
+      # Core's full server tests run at the core in package-lock.json, so a
+      # release waits for the open core upgrade. A new core major only warns,
+      # because moving to it can take real work.
+      - name: Check that the server is built on the latest core
+        env:
+          LEVEL: ${{ env.RELEASE_PR == 'true' && 'error' || 'warning' }}
+        run: |
+          tree=$(npm ls @comapeo/core --package-lock-only --json || true)
+          built=$(jq -r '.dependencies["@comapeo/core"].version' <<<"$tree")
+          latest=$(npm view @comapeo/core version)
+          [ "$built" = "$latest" ] && exit 0
+          [ "${built%%.*}" = "${latest%%.*}" ] || LEVEL=warning
+          echo "::$LEVEL::The server is built on @comapeo/core $built, but $latest is out. Merge the pull request that upgrades core first."
+          [ "$LEVEL" = warning ]
 
   docker:
     name: docker (${{ matrix.arch }})
