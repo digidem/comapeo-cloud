@@ -16,6 +16,7 @@ One report per calendar month (UTC), sent again each day while the month lasts, 
 | `core_version`                             | The version of `@comapeo/core` the server uses                                                                                                                                                                                                                                                   |
 | `node_major`                               | The major version of Node.js, such as `24`                                                                                                                                                                                                                                                       |
 | `arch`                                     | The processor type: `x64`, `arm64` or `other`                                                                                                                                                                                                                                                    |
+| `os`                                       | The operating system: `linux`, `macos`, `windows` or `other`                                                                                                                                                                                                                                     |
 | `distribution`                             | Whether the server runs from the Docker image or from npm                                                                                                                                                                                                                                        |
 | `host`                                     | `fly` if the server runs on Fly.io, otherwise `other`                                                                                                                                                                                                                                            |
 | `project_count`                            | How many projects the server holds                                                                                                                                                                                                                                                               |
@@ -26,7 +27,7 @@ One report per calendar month (UTC), sent again each day while the month lasts, 
 
 App names other than CoMapeo Mobile and CoMapeo Desktop are sent as `other`, without a version. Apps built on a version of `@comapeo/core` that does not yet identify itself to the server are listed with the core version `unknown`.
 
-The first report is sent an hour after the server starts. When a month ends, its final report is kept and sent with the next one, and is retried each day until it is received, for up to three months.
+The first report is sent an hour after the server first starts with telemetry on, then one a day. The server checks whether a report is due every hour and whenever an app syncs, against the clock rather than its uptime, so a server that was asleep or stopped sends when it next wakes. A report that fails to send is tried again a day later. When a month ends, its final report is kept and sent with the next one until it is received, for up to three months.
 
 ## What is never sent
 
@@ -42,11 +43,11 @@ It stays the same until you delete that file; the server then creates a new one.
 
 ## Where it goes
 
-Reports go to Awana Digital's metrics service at `metrics.comapeo.app`, which does not store the IP address they came from. Only Awana Digital staff can see them.
+Reports are sent to `metrics.comapeo.app` and stored in a database run by Awana Digital, which does not store the sender's IP address.
 
 ## Seeing what is sent
 
-The server logs each report at the `debug` log level before sending it, but it logs at `info` by default and there is no setting to change that yet. This is what a report looks like:
+The report is printed in the server log each time it is sent, so you can see exactly what leaves the server. This is what one looks like:
 
 ```json
 {
@@ -68,7 +69,7 @@ The server logs each report at the `debug` log level before sending it, but it l
     "os": "linux",
     "os_version": null,
     "app_locale": null,
-    "device_locale": null,
+    "device_locales": null,
     "country": null
   },
   "properties": {
