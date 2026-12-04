@@ -21,7 +21,7 @@ The source is plain JavaScript with types in JSDoc comments, checked by TypeScri
 - `src/server.js` is what the Docker image runs. It reads the environment, creates the storage directories and root key, and calls `createServer()`.
 - `src/routes.js` has the routes.
 - `src/comapeo-plugin.js` gives core its own Fastify 4 instance on a random port on 127.0.0.1, because core's blob, icon and map plugins need Fastify 4. The attachment and icon routes proxy to it.
-- `src/datatypes` is generated from core's schemas by `gen-typebox.js`, and committed. `npm run build`, `npm pack` and `npm publish` regenerate it unformatted, so run `npm run format` afterwards; if neither the schemas nor the generator have changed, that leaves no diff.
+- `src/response-schemas.js` builds the response schemas for observations, tracks, presets and fields from core's schemas when the server starts, so they follow core without a build step. `test/response-fields.js` fails if a core upgrade removes a field or changes its type, compared with the list in `test/fixtures/response-fields-1.0.json`. Fields that core adds pass through.
 
 ## Tests
 
@@ -49,7 +49,6 @@ Core's `test-e2e/server.js` is the main check that apps can sync with this serve
 ```sh
 # in comapeo-cloud
 npm pack --pack-destination /tmp
-npm run format   # packing rebuilds src/datatypes unformatted
 
 # in a checkout of comapeo-core
 npm ci
@@ -95,7 +94,7 @@ To add a client when an app release ships a new version of core or of `@hyperswa
 
 | Job                                | What it does                                                                                                                                      |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test`                             | `npm test`. Also checks that `src/datatypes` matches core's schemas and, on release pull requests, that the server is built on the latest core.   |
+| `test`                             | `npm test`. Also checks, on release pull requests, that the server is built on the latest core.                                                   |
 | `docker (amd64)`, `docker (arm64)` | Builds the image on a native runner, runs the smoke test and the client compatibility test, then pushes it to `ghcr.io/digidem/comapeo-cloud-ci`. |
 | `image`                            | Joins the two into one multi-architecture candidate image and attests its digest, which records that this workflow built it.                      |
 | `e2e (docker)`                     | Builds the image and runs core's `test-e2e/server.js` against it in Docker.                                                                       |
@@ -123,6 +122,6 @@ Dependabot opens pull requests weekly, as configured in `.github/dependabot.yml`
 gh workflow run ci.yml --ref <dependabot branch>
 ```
 
-`@comapeo/core` is handled separately, because a core update can change sync behaviour and the schemas that `src/datatypes` is generated from. When core publishes a release, `bump-core.yml` opens a pull request that upgrades core and regenerates `src/datatypes`. Dependabot is the fallback if that is missed. On its branch you have to run `npm run build:schemas` and `npm run format` yourself and commit any diff; the `test` job fails until you do.
+`@comapeo/core` is handled separately, because a core update can change sync behaviour and the fields the HTTP API returns. When core publishes a release, `bump-core.yml` opens a pull request that upgrades core. Dependabot is the fallback if that is missed.
 
 Dependabot won't update the `overrides` in `package.json`; check whether they are still needed at each core upgrade. Major updates of Node are ignored, since moving to a new Node version is done by hand, in `.nvmrc`, the `Dockerfile` and `@types/node` together.

@@ -38,14 +38,11 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      # src/datatypes is generated from core's schemas, so it is rebuilt here
-      - name: Upgrade core and rebuild the datatypes
+      - name: Upgrade core
         id: bump
         run: |
           npm ci --ignore-scripts
           npm install @comapeo/core@latest --ignore-scripts
-          npm run build:schemas
-          npm run format
           version=$(jq -r .version node_modules/@comapeo/core/package.json)
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

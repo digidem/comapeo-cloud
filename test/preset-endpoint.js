@@ -16,10 +16,7 @@ import {
   runWithRetries,
 } from './test-helpers.js'
 
-/** @import {Static} from '@sinclair/typebox' */
-/** @import {Preset} from '../src/datatypes/preset.js' */
-/** @import {Observation} from '../src/datatypes/observation.js' */
-/** @import {Track} from '../src/datatypes/track.js' */
+/** @import {ResponseDocs} from '../src/response-schemas.js' */
 
 test('returns a 401 if no auth is provided', async (t) => {
   const server = createTestServer(t)
@@ -104,7 +101,7 @@ test('fetch presetRef in observation', async (t) => {
 
   await project.$sync.waitForSync('full')
 
-  const gotObservation = /** @type {Static<Observation>}*/ (
+  const gotObservation = /** @type {ResponseDocs['observation']}*/ (
     await runWithRetries(3, async () => {
       const response = await server.inject({
         authority: serverUrl.host,
@@ -183,7 +180,7 @@ test('fetch presetRef in track', async (t) => {
 
   await project.$sync.waitForSync('full')
 
-  const gotTrack = /** @type {Static<Track>}*/ (
+  const gotTrack = /** @type {ResponseDocs['track']}*/ (
     await runWithRetries(3, async () => {
       const response = await server.inject({
         authority: serverUrl.host,
@@ -252,7 +249,7 @@ test('returning presets with fetchable fields and icons', async (t) => {
 
   // It's possible that the client thinks it's synced but the server hasn't
   // processed everything yet, so we try a few times.
-  const gotPresets = /** @type {Static<Preset>[]}*/ (
+  const gotPresets = /** @type {ResponseDocs['preset'][]}*/ (
     await runWithRetries(3, async () => {
       const response = await server.inject({
         authority: serverUrl.host,

@@ -7,11 +7,8 @@ import assert from 'node:assert/strict'
 import * as fs from 'node:fs'
 import { STATUS_CODES } from 'node:http'
 
-import { Field as fieldSchema } from './datatypes/field.js'
-import { Observation as observationSchema } from './datatypes/observation.js'
-import { Preset as presetSchema } from './datatypes/preset.js'
-import { Track as trackSchema } from './datatypes/track.js'
 import * as errors from './errors.js'
+import { responseSchemas } from './response-schemas.js'
 import * as schemas from './schemas.js'
 import { HEX_STRING_32_BYTES } from './schemas.js'
 import { wsCoreReplicator } from './ws-core-replicator.js'
@@ -20,14 +17,13 @@ import { wsCoreReplicator } from './ws-core-replicator.js'
 /** @import { TypeBoxTypeProvider } from '@fastify/type-provider-typebox' */
 /** @import { MapeoDoc } from '@comapeo/core/schema.js' */
 /** @import { MapeoProject } from '@comapeo/core' */
-/** @import {Static, TSchema} from '@sinclair/typebox' */
+/** @import { ResponseDocs, UrlRef } from './response-schemas.js' */
 /**
  * @template {MapeoDoc['schemaName']} TSchemaName
  * @typedef {Extract<MapeoDoc, { schemaName: TSchemaName }>} GetMapeoDoc
  */
 /** @typedef {{baseUrl: URL, projectPublicId: string, project: MapeoProject}} MapDocParam */
 /** @typedef {{docId: string, versionId: string}} Ref*/
-/** @typedef {{docId: string, versionId: string, url: string}} UrlRef */
 
 const BEARER_SPACE_LENGTH = 'Bearer '.length
 
@@ -323,15 +319,10 @@ export default async function routes(
     },
   )
 
-  addDatatypeGetter('observation', observationSchema, setAttachmentURL)
+  addDatatypeGetter('observation', setAttachmentURL)
   // TODO: backwards compat, remove this in next major release
-  addDatatypeGetter(
-    'observation',
-    observationSchema,
-    setAttachmentURL,
-    'observations',
-  )
-  addDatatypeGetter('track', trackSchema, (track, params) => ({
+  addDatatypeGetter('observation', setAttachmentURL, 'observations')
+  addDatatypeGetter('track', (track, params) => ({
     ...track,
     presetRef: expandRef(track.presetRef, 'preset', params),
     observationRefs: expandManyRefs(
@@ -340,12 +331,12 @@ export default async function routes(
       params,
     ),
   }))
-  addDatatypeGetter('preset', presetSchema, (preset, params) => ({
+  addDatatypeGetter('preset', (preset, params) => ({
     ...preset,
     fieldRefs: expandManyRefs(preset.fieldRefs, 'field', params),
     iconRef: expandRef(preset.iconRef, 'icon', params),
   }))
-  addDatatypeGetter('field', fieldSchema, (field) => field)
+  addDatatypeGetter('field', (field) => field)
 
   fastify.get(
     '/projects/:projectPublicId/remoteDetectionAlerts',
@@ -581,19 +572,14 @@ export default async function routes(
   )
 
   /**
-   * @template {TSchema} Schema
-   * @template {"track"|"observation"|"preset"|"field"} TDataType
+   * @template {keyof ResponseDocs} TDataType
    * @param {TDataType} dataType - DataType to pull from
-   * @param {Schema} responseSchema - Schema for the response data
-   * @param {(doc: GetMapeoDoc<TDataType>, req: MapDocParam) => Static<Schema>|Promise<Static<Schema>>} mapDoc - Add / remove fields
+   * @param {(doc: GetMapeoDoc<TDataType>, req: MapDocParam) => ResponseDocs[TDataType]} mapDoc - Add / remove fields
    * @param {string} [typeRoute] - Route to mount the getters under. Defaults to the dataType
    */
-  function addDatatypeGetter(
-    dataType,
-    responseSchema,
-    mapDoc,
-    typeRoute = dataType,
-  ) {
+  function addDatatypeGetter(dataType, mapDoc, typeRoute = dataType) {
+    const responseSchema = responseSchemas[dataType]
+
     fastify.get(
       `/projects/:projectPublicId/${typeRoute}`,
       {
@@ -729,7 +715,7 @@ function expandManyRefs(refs, dataType, { projectPublicId, baseUrl }) {
  *
  * @param {GetMapeoDoc<"observation">} obs
  * @param {MapDocParam} params
- * @returns {Static<observationSchema>}
+ * @returns {ResponseDocs['observation']}
  */
 function setAttachmentURL(obs, params) {
   return {
