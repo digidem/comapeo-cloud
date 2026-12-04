@@ -127,6 +127,27 @@ jobs:
           subject-name: ${{ env.CANDIDATE_REPO }}
           subject-digest: ${{ steps.index.outputs.digest }}
 
+  # Runs core's server tests against the image, with docker on the runner. It
+  # needs no secrets, so it runs on every PR.
+  e2e-docker:
+    name: e2e (docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The PR head, as in the docker job
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: cloud
+          persist-credentials: false
+      - uses: ./cloud/.github/actions/core-e2e
+      - run: docker build --tag comapeo-cloud:e2e cloud
+      - name: Run core's server tests
+        working-directory: core
+        env:
+          LOCAL_SERVER_IMAGE: comapeo-cloud:e2e
+        run: node --test --test-force-exit test-e2e/server.js
+
   # Runs core's server e2e tests against the candidate deployed on Fly. Release
   # PRs need it to pass; on main it warns early when core main changes.
   e2e-fly:
@@ -146,30 +167,11 @@ jobs:
         with:
           path: cloud
           persist-credentials: false
-      - uses: actions/checkout@v7
+      - uses: ./cloud/.github/actions/core-e2e
         with:
-          repository: digidem/comapeo-core
-          ref: main
-          path: core
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: core/.nvmrc
-          cache: npm
-          cache-dependency-path: core/package-lock.json
+          # Pushes to main and manual runs use core main, as early warning
+          ref: ${{ github.event_name != 'pull_request' && 'main' || '' }}
       - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master
-      - name: Pack the candidate npm package
-        working-directory: cloud
-        run: |
-          npm ci --ignore-scripts
-          npm pack --pack-destination "$RUNNER_TEMP"
-      # The in-process tests in the same file use the candidate package
-      - name: Install core with the candidate package
-        working-directory: core
-        run: |
-          npm ci
-          npm install --no-save "$RUNNER_TEMP"/comapeo-cloud-*.tgz
-          git log -1 --format='Core main at %H %s'
       - name: Run core's server tests
         working-directory: core
         # A step timeout, unlike the job timeout, still lets the steps below run

@@ -4,7 +4,7 @@ import {
   keyToPublicId as projectKeyToPublicId,
 } from '@comapeo/crypto'
 import { generate } from '@mapeo/mock-data'
-import createFastify from 'fastify'
+import createFastifyV4 from 'fastify-v4'
 import RAM from 'random-access-memory'
 
 import assert from 'node:assert/strict'
@@ -12,7 +12,7 @@ import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
-import comapeoServer from '../src/app.js'
+import { createServer } from '../src/app.js'
 
 /** @import { MapeoManager } from '@comapeo/core' */
 /** @import { TestContext } from 'node:test' */
@@ -45,7 +45,7 @@ export function getManagerOptions() {
     clientMigrationsFolder,
     dbFolder: ':memory:',
     coreStorage: () => new RAM(),
-    fastify: createFastify(),
+    fastify: createFastifyV4(),
   }
 }
 
@@ -57,11 +57,8 @@ export function getManagerOptions() {
 export function createTestServer(t, serverOptions) {
   const managerOptions = getManagerOptions()
   const km = new KeyManager(managerOptions.rootKey)
-  const server = createFastify({
-    maxParamLength: 256,
-  })
-  server.register(comapeoServer, {
-    ...managerOptions,
+  const server = createServer({
+    ...omit(managerOptions, 'fastify'),
     ...TEST_SERVER_DEFAULTS,
     ...serverOptions,
   })
