@@ -4,9 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # Let new releases age a week before proposing them
+    # Let new releases age a week before proposing them, except core: its
+    # releases are first-party, and this is the fallback for bump-core.yml
     cooldown:
       default-days: 7
+      exclude: ['@comapeo/core']
     ignore:
       # Tracks the Node major we run on; bump it with .nvmrc and the Dockerfile
       - dependency-name: '@types/node'
