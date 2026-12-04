@@ -4,7 +4,7 @@ A self-hosted server for [CoMapeo](https://comapeo.app). CoMapeo mobile and desk
 
 ## Deploying CoMapeo Cloud
 
-CoMapeo Cloud is distributed as a Docker image, `ghcr.io/digidem/comapeo-cloud`, for `linux/amd64` and `linux/arm64`. Tags follow the release version, for example `1.2.3`, `1.2`, `1` and `latest`. Prereleases are tagged with their version and `next`. For anything you depend on, use a version tag in place of `latest`, so that upgrades happen when you choose.
+CoMapeo Cloud is distributed as a Docker image, `ghcr.io/digidem/comapeo-cloud`, for `linux/amd64` and `linux/arm64`. Tags follow the release version, for example `1.2.3`, `1.2`, `1` and `latest`. Prereleases are tagged with their version and `next`. For anything you depend on, use a version tag in place of `latest`, so that upgrades happen when you choose; [docs/versioning.md](./docs/versioning.md#which-image-tag-to-use) explains the choice.
 
 > [!NOTE]
 > Images up to 0.4.0 were published on Docker Hub as `communityfirst/comapeo-cloud`. Newer releases are only published to GitHub's container registry. To move, replace `communityfirst/comapeo-cloud` with `ghcr.io/digidem/comapeo-cloud` wherever you pull the image; the data directory is unchanged.
@@ -87,6 +87,8 @@ Everything the server needs is in the storage directory: its identity key and th
 
 Pull the new image and recreate the container with the same data directory. The server applies any database changes when it starts.
 
+The [versioning policy](./docs/versioning.md) says what a patch, minor or major release can change, which versions of the CoMapeo apps a server supports, and how security fixes are released. Read the [release notes](https://github.com/digidem/comapeo-cloud/releases) before a major upgrade.
+
 ### Verifying an image
 
 Releases after 0.4.0 are built by this repository's automated build and carry a signed record of that, which you can check with the GitHub command-line tool:
@@ -101,4 +103,4 @@ See [docs/development.md](./docs/development.md) for working on the code and [do
 
 ## License
 
-Copyright © 2022–2026 Awana Digital. CoMapeo Cloud is free software, licensed under the [GNU Affero General Public License version 3](./LICENSE) or any later version. If you run a modified version as a service, the license requires you to offer its users the source code of your version. Releases up to and including 1.0.0-next.0 were published under the MIT license.
+Copyright © 2022–2026 Awana Digital. CoMapeo Cloud is free software, licensed under the [GNU Affero General Public License version 3](./LICENSE) or any later version. If you run a modified version as a service, the license requires you to offer its users the source code of your version. Releases up to and including 1.0.0-next.1 were published under the MIT license.

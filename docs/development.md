@@ -36,6 +36,8 @@ npm test
 
 This runs Prettier, ESLint, the TypeScript check and the tests in `test/` in parallel. The tests use Node's built-in test runner against an in-memory server, so they need no setup. To run one file, use `node --test test/sync-endpoint.js`.
 
+The tests below check that the server keeps working with the apps and with `@comapeo/core`. [compatibility-testing.md](./compatibility-testing.md) explains which versions are tested against which, in this repository and in core, and why.
+
 ### Image smoke test
 
 ```sh
@@ -136,6 +138,8 @@ Every job name is a required check in the branch ruleset for `main` (a skipped j
 ## Conventions
 
 Commit and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/), for example `fix: close idle sync websockets`. Pull requests are squash-merged, so the pull request title becomes the commit on `main` and a line in the release notes; write it for someone reading those notes.
+
+The pull request template has a "Notes for deployers" section. Fill it in for anything a person running a server would notice or must act on, in words they would understand, and say which kind of release it needs under [versioning.md](./versioning.md). The release notes are written from these sections, as [releasing.md](./releasing.md#release-notes) describes.
 
 ## Dependency updates
 
