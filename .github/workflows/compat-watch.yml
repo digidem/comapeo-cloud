@@ -172,6 +172,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # Who works out which side broke, and fixes it or hands it on
+          ASSIGNEES: gmaclennan,RangerMauve
         run: |
           gh label create compat-watch --color FBCA04 \
             --description 'Opened by the nightly compatibility watch' 2>/dev/null || true
@@ -180,11 +182,11 @@ jobs:
             if [ -n "$issue" ]; then
               gh issue comment "$issue" --body "Still failing: $RUN_URL"
             else
-              gh issue create --label compat-watch \
+              gh issue create --label compat-watch --assignee "$ASSIGNEES" \
                 --title "Compatibility watch is failing" \
                 --body "The nightly compatibility watch failed: $RUN_URL
 
-          It tests core main with this server's main, and every client with this server's main and each released server. Nothing is blocked yet, but the side that releases next will fail its own checks. See docs/compatibility-testing.md. This issue closes itself when the watch passes again."
+          It tests core main with this server's main, and every client with this server's main and each released server. Nothing is blocked yet, but the side that releases next will fail its own checks, so work out which side changed and fix it there. See docs/compatibility-testing.md. This issue closes itself when the watch passes again."
             fi
           elif [ -n "$issue" ]; then
             gh issue close "$issue" --comment "Passing again: $RUN_URL"

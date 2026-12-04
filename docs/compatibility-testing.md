@@ -63,7 +63,7 @@ Fly runs on every core pull request because core is where the sync code lives. H
 - core's server tests from core `main`, in docker and on Fly;
 - every client, and the newest core on npm, against `main` and against each server in core's `test-e2e/server-images.json`, which covers the gap in the rule.
 
-It is not a required check. When it fails it opens an issue labelled `compat-watch`, or comments on the one already open, and closes it when a later run passes. See [Upcoming compatibility](#upcoming-compatibility) for what a failure means.
+It is not a required check, and not a step in releasing either: release pull requests test everything a release can affect. When it fails it opens an issue labelled `compat-watch`, assigned to the people named in the workflow, or comments on the one already open, and closes it when a later run passes. See [Upcoming compatibility](#upcoming-compatibility) for what a failure means.
 
 ## The lists, and who keeps them current
 
