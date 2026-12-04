@@ -4,7 +4,7 @@ A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the 
 
 ## Cutting a release
 
-1. Check that CI on `main` is green, including `e2e (fly)`.
+1. Check that CI on `main` is green, including `e2e (fly)`, and that there is no open [`compat-watch`](https://github.com/digidem/comapeo-cloud/issues?q=is%3Aissue+is%3Aopen+label%3Acompat-watch) issue. Such an issue does not block a release, but it means that core `main` or a released server no longer works with this server's `main`, so find out why first.
 2. Start the workflow from `main` and choose the size of the version bump:
 
    ```sh

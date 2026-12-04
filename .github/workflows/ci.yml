@@ -154,7 +154,7 @@ jobs:
         run: node --test --test-force-exit test-e2e/server.js
 
   # Runs core's server e2e tests against the candidate deployed on Fly. Release
-  # PRs need it to pass; on main it warns early when core main changes.
+  # PRs need it to pass. compat-watch.yml runs it nightly with core main.
   e2e-fly:
     name: e2e (fly)
     needs: image
@@ -173,9 +173,6 @@ jobs:
           path: cloud
           persist-credentials: false
       - uses: ./cloud/.github/actions/core-e2e
-        with:
-          # Pushes to main and manual runs use core main, as early warning
-          ref: ${{ github.event_name != 'pull_request' && 'main' || '' }}
       - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master
       - name: Run core's server tests
         working-directory: core
