@@ -119,3 +119,25 @@ jobs:
       - name: Publish to npm and publish the GitHub release
         uses: nearform-actions/optic-release-automation-action@212ac6a8d5c859eb7683ddb3dbbbd52a6084f30c # v4.13.0
         with: *optic
+
+  # Tells core about the release, so that it opens a pull request adding the
+  # new version to the server images its tests run against
+  notify-core:
+    name: Tell core about the release
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app-token
+        with:
+          client-id: ${{ vars.PR_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.PR_BOT_PRIVATE_KEY }}
+          owner: digidem
+          repositories: comapeo-core
+      - env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          gh api repos/digidem/comapeo-core/dispatches \
+            -f event_type=first-party-release \
+            -f 'client_payload[package]=@comapeo/cloud'

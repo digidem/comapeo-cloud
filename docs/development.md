@@ -36,6 +36,8 @@ npm test
 
 This runs Prettier, ESLint, the TypeScript check and the tests in `test/` in parallel. The tests use Node's built-in test runner against an in-memory server, so they need no setup. To run one file, use `node --test test/sync-endpoint.js`.
 
+The tests below check that the server keeps working with the apps and with `@comapeo/core`. [compatibility-testing.md](./compatibility-testing.md) explains which versions are tested against which, in this repository and in core, and why.
+
 ### Image smoke test
 
 ```sh
@@ -47,7 +49,7 @@ The script starts the container with a named volume at `/usr/src/app/data`, chec
 
 ### `@comapeo/core`'s end-to-end tests
 
-Core's `test-e2e/server.js` is the main check that apps can sync with this server. It runs in two modes, and continuous integration (CI) uses both.
+Core's `test-e2e/server.js` is the main check that apps can sync with this server. It runs the server in-process, in docker or on Fly, and continuous integration (CI) uses all three. Core's `docs/development/testing.md` describes the modes.
 
 To run it in-process against your working copy, pack this repo and install the result over core's copy of `@comapeo/cloud`. Core has its own `.nvmrc`, so check which Node version it needs.
 
@@ -62,7 +64,18 @@ npm install --no-save /tmp/comapeo-cloud-*.tgz
 node --test --test-force-exit test-e2e/server.js
 ```
 
-In the other mode, core deploys an image to Fly for each test and syncs with that. The simplest way to do this for a branch is to let CI do it:
+To run it against an image instead, with docker on your machine:
+
+```sh
+# in comapeo-cloud
+docker build --tag comapeo-cloud:dev .
+
+# in a checkout of comapeo-core, after the steps above
+LOCAL_SERVER_IMAGE=comapeo-cloud:dev \
+node --test --test-force-exit test-e2e/server.js
+```
+
+In the third mode, core deploys an image to Fly for each test and syncs with that. The simplest way to do this for a branch is to let CI do it:
 
 ```sh
 gh workflow run ci.yml --ref <branch>
@@ -79,31 +92,57 @@ node --test --test-force-exit test-e2e/server.js
 
 Each test creates a Fly app and destroys it afterwards. The digest of a candidate image is in the summary of the CI run that built it.
 
+### Client compatibility test
+
+Some people keep an old version of the app for a long time, so a release of this server has to keep working with those versions. The test in `test-compat/` checks that. It starts the image in docker, then for each client two devices create a project and add the server, disconnect from each other, and must then get an observation and a photo from the other device through the server.
+
+```sh
+docker build --tag comapeo-cloud:dev .
+SERVER_IMAGE=comapeo-cloud:dev npm run compat
+```
+
+Each entry in `test-compat/clients.json` is a version of `@comapeo/core` that a supported CoMapeo Mobile or Desktop release shipped, with `overrides` that pin `@hyperswarm/secret-stream`, which sets up the encrypted connection, to the version the app shipped. An entry also carries any other override the app set on packages that carry the sync protocol (`protomux`, `ws`, `hypercore`, `corestore`, `@comapeo/schema`), and can override a dependency whose newest allowed version breaks that core: 5.2.1 allows any `drizzle-orm` 1.0 beta, and is pinned to the one the app shipped. `run.sh` installs each into a temporary folder and runs `client.js` there. With `--latest` it also runs the latest release of `@comapeo/core` on npm, because that version may not be in an app yet. CI does this on release pull requests only, since that client changes without any change here.
+
+A client is close to what an app runs, not the same:
+
+- Dependencies other than core and the overrides are installed at the newest version that core's ranges allow, not the version the app locked.
+- It runs on the Node version in `.nvmrc`, with `better-sqlite3` 13.0.3, because older versions have no prebuilt binary for it.
+- The patches the apps apply to their dependencies are left out, and Desktop's core runs outside Electron.
+
+When an app release ships a version of core or `@hyperswarm/secret-stream` that is not in the list, add an entry, and a line to the table in [versioning.md](./versioning.md#supported-client-versions). For mobile up to v13, the versions are in `src/backend/package-lock.json` in `comapeo-mobile` at the release tag. From v14 they are in `backend/package-lock.json` in `comapeo-core-react-native`, at the version of `@comapeo/core-react-native` in the app's own `package-lock.json`. For Desktop they are in the app's `package-lock.json`. Copy any `overrides` from the `package.json` next to it. The release checklist in [releasing.md](./releasing.md) is where this is checked. An entry is removed only as the [versioning policy](./versioning.md) allows, in a major release after a deprecation.
+
 ## How CI fits together
 
 Everything is in `.github/workflows/ci.yml`. It runs on every pull request, on pushes to `main` and on manual runs.
 
-| Job                                | What it does                                                                                                                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test`                             | `npm test` on the Node version in `.nvmrc`.                                                                                                                               |
-| `docker (amd64)`, `docker (arm64)` | Builds the image on a native runner for each architecture, runs the smoke test, then pushes that image to `ghcr.io/digidem/comapeo-cloud-ci`.                             |
-| `image`                            | Joins the two into one multi-architecture candidate image and attests its digest, which records that this workflow built it.                                              |
-| `e2e (fly)`                        | Checks out `@comapeo/core` `main`, installs the packed candidate npm package over core's copy, and runs `test-e2e/server.js` against the candidate image deployed on Fly. |
+| Job                                | What it does                                                                                                                                                                                       |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test`                             | `npm test` on the Node version in `.nvmrc`.                                                                                                                                                        |
+| `docker (amd64)`, `docker (arm64)` | Builds the image on a native runner for each architecture, runs the smoke test and the client compatibility test against it, then pushes that image to `ghcr.io/digidem/comapeo-cloud-ci`.         |
+| `image`                            | Joins the two into one multi-architecture candidate image and attests its digest, which records that this workflow built it.                                                                       |
+| `e2e (docker)`                     | Builds the image, then runs `@comapeo/core`'s `test-e2e/server.js` against it with docker on the runner. It needs no secrets, so it runs on every pull request, including Dependabot's and forks'. |
+| `e2e (fly)`                        | Checks out `@comapeo/core`, installs the packed candidate npm package over core's copy, and runs `test-e2e/server.js` against the candidate image deployed on Fly.                                 |
 
 The candidate image is tagged `pr-<number>-<head sha>` for pull requests, and `<event>-<sha>` for pushes and manual runs. The release workflow later publishes that same image by digest, so what is released is what was tested and not a rebuild.
 
-Not every job runs every time. Pull requests from forks and from Dependabot get a read-only token, so they build and smoke-test the image but push nothing, and `image` and `e2e (fly)` are skipped. `e2e (fly)` deploys several Fly apps per run, so on pull requests it runs only for release pull requests; it also runs on `main`, where it gives early warning that a change in core has broken something, and on manual runs. It tests against core `main` deliberately: a release should work with the core that apps will ship next. The cost is that a regression in core can block a release here until it is fixed.
+Not every job runs every time. Pull requests from forks and from Dependabot get a read-only token, so they build and test the image, including `e2e (docker)`, but push nothing, and `image` and `e2e (fly)` are skipped. `e2e (fly)` deploys several Fly apps per run, so on pull requests it runs only for release pull requests; it also runs on `main` and on manual runs.
+
+Both e2e jobs check out core's tests at the version of `@comapeo/core` in `package-lock.json`, so a pull request tests the server against the core it is built with, and a run gives the same result when repeated. A new core release is tested first on the pull request that upgrades it, not on unrelated pull requests. The tests need core 8.0.1 or later, the first release that can run them against an image, and the jobs fail if the lockfile has an older version. A change here that needs a matching change to core's tests has to wait for a core release.
 
 Every job name is a required check in the branch ruleset for `main` (a skipped job counts as passing). Renaming a job blocks every pull request until the ruleset is changed to match, so do the two together. The ruleset also allows squash merges only and requires branches to be up to date with `main`. CI builds the head of the pull request, not the merge with `main`, and relies on that last rule for the two to have the same files.
 
-`fly-cleanup.yml` runs daily and destroys Fly apps left behind by `e2e (fly)` runs that were killed before their own cleanup step. Both workflows use the `FLY_API_TOKEN` repository secret.
+`compat-watch.yml` runs each night and tests what no pull request does: core `main` with this server's `main`, in docker and on Fly, and every compatibility client, with the latest core on npm, against this server's `main` and against each released server in core's `test-e2e/server-images.json`. It is not a required check and blocks nothing. When it fails it opens an issue labelled `compat-watch`, assigned to the people listed in the workflow, comments on that issue on later failures, and closes it when it passes again. The issue is for them to work out which side changed; it does not hold up a release, because release pull requests test everything a release can affect. A failure there means that whichever side releases next will fail its own checks, so it is the time to find out which side changed. GitHub stops running scheduled workflows in a repository that has had no commits for 60 days; re-enable it on the Actions tab if that happens.
+
+`fly-cleanup.yml` runs daily and destroys Fly apps left behind by runs of `e2e (fly)` or the watch that were killed before their own cleanup step. All three workflows use the `FLY_API_TOKEN` repository secret.
 
 ## Conventions
 
 Commit and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/), for example `fix: close idle sync websockets`. Pull requests are squash-merged, so the pull request title becomes the commit on `main` and a line in the release notes; write it for someone reading those notes.
 
+The pull request template has a "Notes for deployers" section. Fill it in for anything a person running a server would notice or must act on, in words they would understand, and say which kind of release it needs under [versioning.md](./versioning.md). The release notes are written from these sections, as [releasing.md](./releasing.md#release-notes) describes.
+
 ## Dependency updates
 
-Dependabot opens pull requests weekly, as configured in `.github/dependabot.yml`. `@comapeo/core` is handled separately, because a core update can change sync behaviour and the schemas that `src/datatypes` is generated from. When core publishes a release, its release workflow sends an event here, and `bump-core.yml` opens a pull request that upgrades core and regenerates `src/datatypes`. Dependabot is the fallback if the event is missed: it proposes core releases without the usual week's wait, in their own pull request, and on that branch you have to run `npm run build:schemas` and `npm run format` yourself and commit any diff. Major updates of Node are ignored, since moving to a new Node version is done by hand.
+Dependabot opens pull requests weekly, as configured in `.github/dependabot.yml`. `@comapeo/core` is handled separately, because a core update can change sync behaviour and the schemas that `src/datatypes` is generated from. When core publishes a release, its release workflow sends an event here, and `bump-core.yml` opens a pull request that upgrades core and regenerates `src/datatypes`. Dependabot is the fallback if the event is missed: it proposes core releases without the usual week's wait, in their own pull request, and on that branch you have to run `npm run build:schemas` and `npm run format` yourself and commit any diff. The `test` job fails until you do. Major updates of Node are ignored, since moving to a new Node version is done by hand.
 
-Dependabot's pull requests don't run `e2e (fly)`, for the reason given above. For anything that touches production dependencies or the base image, run it by hand with `gh workflow run ci.yml --ref <dependabot branch>` before merging. Dependabot won't update the `overrides` in `package.json`; check whether they are still needed at each core upgrade.
+Dependabot's pull requests run `e2e (docker)` but not `e2e (fly)`, for the reason given above. For anything that touches production dependencies or the base image, run it by hand with `gh workflow run ci.yml --ref <dependabot branch>` before merging. Dependabot won't update the `overrides` in `package.json`; check whether they are still needed at each core upgrade.

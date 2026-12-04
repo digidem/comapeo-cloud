@@ -1,5 +1,5 @@
-# Destroys Fly apps left behind by ci.yml's e2e (fly) job when a run was killed
-# before its own cleanup step ran.
+# Destroys Fly apps left behind by ci.yml's e2e (fly) job or compat-watch.yml
+# when a run was killed before its own cleanup step ran.
 
 name: Fly cleanup
 

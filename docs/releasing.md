@@ -4,21 +4,37 @@ A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the 
 
 ## Cutting a release
 
-1. Check that CI on `main` is green, including `e2e (fly)`.
-2. Start the workflow from `main` and choose the size of the version bump:
+1. Check that CI on `main` is green, including `e2e (fly)`, and that `test-compat/clients.json` covers the latest CoMapeo Mobile and Desktop releases. If an app has shipped a version of `@comapeo/core` that is not there, add it first (see [development.md](./development.md#client-compatibility-test)).
+2. Start the workflow from `main` and choose the size of the version bump. [versioning.md](./versioning.md) defines what makes a release major, minor or patch.
 
    ```sh
    gh workflow run release.yml --ref main -f semver=minor
    ```
 
-   `auto` lets optic choose the bump. Optic bumps the version in `package.json`, pushes a `release/v<version>` branch, creates a draft GitHub release with generated notes, and opens a pull request titled `[OPTIC-RELEASE-AUTOMATION] release/v<version>`.
+   `auto` lets optic choose the bump from the commit types, which know nothing of that policy, so choose it yourself for anything but a patch. Optic bumps the version in `package.json`, pushes a `release/v<version>` branch, creates a draft GitHub release with generated notes, and opens a pull request titled `[OPTIC-RELEASE-AUTOMATION] release/v<version>`.
 
-3. Wait for CI on the release pull request. This is the one kind of pull request that runs `e2e (fly)`, so it takes longer than usual. If `main` moves in the meantime, update the branch; CI runs again on the new head.
-4. Read the draft release notes and edit them if needed. Leave the pull request's title and description alone: optic reads both when publishing, and the publish job only runs while the title keeps its prefix.
+3. Wait for CI on the release pull request. This is the one kind of pull request that runs `e2e (fly)`, so it takes longer than usual. `test` fails if a newer release of `@comapeo/core` in the same major version is out than the one in `package-lock.json`; merge the pull request that upgrades core, then update the branch. If `main` moves in the meantime, update the branch; CI runs again on the new head.
+4. Write the notes for deployers at the top of the draft release (see [Release notes](#release-notes)). Leave the pull request's title and description alone: optic reads both when publishing, and the publish job only runs while the title keeps its prefix.
 5. Squash-merge the pull request. The `publish` job starts and waits for approval.
 6. An approver opens the run's page, chooses "Review deployments" and approves the `release` environment (see [Approval](#approval)). The job then publishes the image tags, then the npm package, then the GitHub release.
 
+After publishing, the `notify-core` job tells `@comapeo/core`, which opens a pull request adding a release that is not a prerelease to core's list of servers to test against (see [compatibility-testing.md](./compatibility-testing.md#the-lists-and-who-keeps-them-current)). Core's release pull requests fail until it is merged. If `notify-core` failed, re-run it, or run `gh workflow run server-images.yml -R digidem/comapeo-core`.
+
 To abandon a release before merging, close the pull request. Optic deletes the draft release and the branch.
+
+## Release notes
+
+Optic fills the draft release with a list of pull request titles. That list is a record for developers; it does not tell someone running a server what to do. Before merging the release pull request, edit the draft release and put a section for deployers above the generated list:
+
+- what they must do when upgrading, if anything;
+- what they will notice;
+- anything deprecated, as [versioning.md](./versioning.md#deprecations) describes.
+
+The material comes from the "Notes for deployers" section of each pull request in the release. If none of them has anything, say "Nothing to do when upgrading" so that it is clear the question was asked. Delete lines from the generated list that are noise, such as the previous release's own pull request.
+
+For a major release, or one with a lot to explain, draft the notes in `docs/release-notes/<version>.md` in an ordinary pull request first, so that they can be reviewed, then paste them into the draft release. [release-notes/1.0.0.md](./release-notes/1.0.0.md) is the first of these.
+
+For a stable release that follows prereleases, the generated list may only reach back to the last prerelease. The deployer section should cover everything since the last stable release.
 
 ## Prereleases
 
@@ -36,7 +52,7 @@ Before approving, check that:
 - the version is the one intended, and for a prerelease it ends in `-next.N`;
 - the release pull request changed only `package.json` and `package-lock.json`;
 - CI passed on the pull request's last commit, including `e2e (fly)`;
-- the draft release notes describe what is going out.
+- the draft release has notes for deployers, and the version bump matches [versioning.md](./versioning.md).
 
 The job repeats the mechanical checks itself and stops if any fail: that the merge commit has the same files as the tested head, that the candidate image was attested by `ci.yml` for this pull request, and that the attesting run was on the head commit and passed with `e2e (fly)`. You can run the image check yourself with `gh` and Docker logged in:
 
@@ -92,4 +108,5 @@ These live in settings, not in the code, and the workflows fail in unhelpful way
 - npm trusted publishing for `@comapeo/cloud`, which lets the workflow publish without a stored token;
 - the `FLY_API_TOKEN` repository secret, used by `e2e (fly)`;
 - the optic GitHub app, which opens the release pull request;
+- the PR bot GitHub app, installed on `comapeo-core`, which `notify-core` uses to tell core about a release;
 - both container packages being public, so that Fly and self-hosters can pull them.

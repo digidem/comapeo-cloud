@@ -20,6 +20,8 @@ env:
   # the event name, so a manual run can't overwrite a release PR's image.
   CANDIDATE_TAG: ${{ github.event.pull_request && format('pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || format('{0}-{1}', github.event_name, github.sha) }}
   # Fork and Dependabot PRs get a read-only token, so they only build and test
+  # Release PRs are opened by the release workflow
+  RELEASE_PR: ${{ startsWith(github.head_ref, 'release/') && github.event.pull_request.user.login == 'optic-release-automation[bot]' }}
   PUSH_CANDIDATE: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
 
 # Job names are required checks in the branch ruleset; renaming one blocks
@@ -38,6 +40,30 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # src/datatypes is generated from core's schemas, so a core upgrade can
+      # change it, and Dependabot's upgrades don't regenerate it
+      - name: Check that src/datatypes matches core's schemas
+        run: |
+          npm run build:schemas
+          npm run format
+          git diff --exit-code src/datatypes || {
+            echo "::error::src/datatypes is out of date. Run npm run build:schemas and npm run format, and commit the result."
+            exit 1
+          }
+      # Core's full server tests run at the core in package-lock.json, so a
+      # release waits for the open core upgrade. A new core major only warns,
+      # because moving to it can take real work.
+      - name: Check that the server is built on the latest core
+        env:
+          LEVEL: ${{ env.RELEASE_PR == 'true' && 'error' || 'warning' }}
+        run: |
+          tree=$(npm ls @comapeo/core --package-lock-only --json || true)
+          built=$(jq -r '.dependencies["@comapeo/core"].version' <<<"$tree")
+          latest=$(npm view @comapeo/core version)
+          [ "$built" = "$latest" ] && exit 0
+          [ "${built%%.*}" = "${latest%%.*}" ] || LEVEL=warning
+          echo "::$LEVEL::The server is built on @comapeo/core $built, but $latest is out. Merge the pull request that upgrades core first."
+          [ "$LEVEL" = warning ]
 
   docker:
     name: docker (${{ matrix.arch }})
@@ -64,6 +90,15 @@ jobs:
       # No attestation manifests here: the image job attests the index instead
       - run: docker build --provenance=false --sbom=false --tag comapeo-cloud:ci .
       - run: .github/scripts/smoke-test-image.sh comapeo-cloud:ci
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # The latest core on npm changes without a commit here, so it is only
+      # tested on release PRs
+      - name: Check that app versions in use can sync through the image
+        env:
+          SERVER_IMAGE: comapeo-cloud:ci
+        run: test-compat/run.sh ${{ env.RELEASE_PR == 'true' && '--latest' || '' }}
       # Pushes the image that was just tested, not a rebuild
       - name: Push candidate
         if: env.PUSH_CANDIDATE == 'true'
@@ -105,8 +140,29 @@ jobs:
           subject-name: ${{ env.CANDIDATE_REPO }}
           subject-digest: ${{ steps.index.outputs.digest }}
 
+  # Runs core's server tests against the image, with docker on the runner. It
+  # needs no secrets, so it runs on every PR.
+  e2e-docker:
+    name: e2e (docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The PR head, as in the docker job
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: cloud
+          persist-credentials: false
+      - uses: ./cloud/.github/actions/core-e2e
+      - run: docker build --tag comapeo-cloud:e2e cloud
+      - name: Run core's server tests
+        working-directory: core
+        env:
+          LOCAL_SERVER_IMAGE: comapeo-cloud:e2e
+        run: node --test --test-force-exit test-e2e/server.js
+
   # Runs core's server e2e tests against the candidate deployed on Fly. Release
-  # PRs need it to pass; on main it warns early when core main changes.
+  # PRs need it to pass. compat-watch.yml runs it nightly with core main.
   e2e-fly:
     name: e2e (fly)
     needs: image
@@ -118,36 +174,13 @@ jobs:
       # here, so it would keep these apps forever. fly-cleanup.yml parses the
       # run id out of these names.
       FLY_APP_PREFIX: comapeo-cloud-ci-${{ github.run_id }}-${{ github.run_attempt }}-
-      REMOTE_SERVER_IMAGE: ghcr.io/digidem/comapeo-cloud-ci@${{ needs.image.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
           path: cloud
           persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: digidem/comapeo-core
-          ref: main
-          path: core
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: core/.nvmrc
-          cache: npm
-          cache-dependency-path: core/package-lock.json
+      - uses: ./cloud/.github/actions/core-e2e
       - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master
-      - name: Pack the candidate npm package
-        working-directory: cloud
-        run: |
-          npm ci --ignore-scripts
-          npm pack --pack-destination "$RUNNER_TEMP"
-      # The in-process tests in the same file use the candidate package
-      - name: Install core with the candidate package
-        working-directory: core
-        run: |
-          npm ci
-          npm install --no-save "$RUNNER_TEMP"/comapeo-cloud-*.tgz
-          git log -1 --format='Core main at %H %s'
       - name: Run core's server tests
         working-directory: core
         # A step timeout, unlike the job timeout, still lets the steps below run
@@ -156,6 +189,8 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           REMOTE_TEST_SERVER: true
+          # Core deploys this to Fly: the image the docker job tested, by digest
+          REMOTE_SERVER_IMAGE: ${{ env.CANDIDATE_REPO }}@${{ needs.image.outputs.digest }}
           DEBUG: mapeo:*
         run: |
           mkdir -p "$RUNNER_TEMP/server-test-logs"
