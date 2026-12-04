@@ -1,25 +1,23 @@
 # Compatibility testing between CoMapeo apps and the server
 
-CoMapeo apps embed `@comapeo/core` and sync with a CoMapeo Cloud server (`@comapeo/cloud`). The two are released separately, and neither side controls when the other is upgraded: people keep old apps for years, and self-hosted servers are upgraded when someone gets round to it. This page says how we check that the two keep working together, and why it is set up this way. It covers this repository and `@comapeo/core`; core's testing docs link here.
+CoMapeo apps embed `@comapeo/core` and sync with a CoMapeo Cloud server (`@comapeo/cloud`). The two are released separately, and neither side controls when the other is upgraded: users may be on apps several versions behind, and we can't guarantee that self-hosted servers are upgraded. This document outlines the strategy to keep the two working together. It covers this repository and `@comapeo/core`; core's testing docs link here.
 
-## What we promise
+## Commitments
 
-1. A release of core does not break sync with a server version that is already deployed.
-2. A release of the server does not break sync for an app version that is still supported.
+1. A release of core should not break sync with a server version that is already deployed.
+2. A release of the server should not break sync for an app version that is still supported.
 
 "Sync" means that an app can add the server to a project, and that two devices that cannot reach each other get each other's observations and photos through it.
 
 ## The rule
 
-Each repository tests its own changes against what the other side has already released, using versions written down in the repository, and must pass before it releases. So a released server and a released core have been tested together by whichever of the two was released later, before that release. Nothing needs to test every pair at once.
+Each repository tests its own changes against what the other side has already released, using versions written down in the repository, and must pass before it releases. A released server and a released core have been tested together by whichever of the two was released later, before that release.
 
-Three things keep that true:
+- The version testing matrix is checked in, rather than generated, so a test run can be repeated, and a release on the other side cannot turn an unrelated pull request red.
+- The version list is updated by automated pull requests, except for the list of app clients which must be checked manually.
+- A release pull request fails if an automated list is out of date.
 
-- The versions tested against are in files in the repository, so a test run can be repeated, and a release on the other side cannot turn an unrelated pull request red. The client test is the exception, in part: a client's core and `@hyperswarm/secret-stream` are fixed, but its other dependencies are installed fresh, so a new release of one of them can break a client with no change here (see [Not covered](#not-covered)).
-- Where the other side's releases can be read automatically, those files are updated by automated pull requests, not from memory. The list of app clients is the exception: it is checked by hand when the server is released.
-- A release pull request fails if an automated list is out of date. That is the one place that looks up what exists right now, because a release is when it matters.
-
-There is one gap in the rule. An app can ship a core that was not the newest when it was published: mobile v14.0 shipped core 7.5.2 when 7.7.0 was already out. A server released in between was tested against the newest core, not that one. The nightly watch covers this by running every client against the released servers too.
+An additional nightly watch covers any gaps e.g. when an app is published with an older version of core.
 
 ## How the server is run
 
@@ -27,9 +25,9 @@ There is one gap in the rule. An app can ship a core that was not the newest whe
 | ---------- | ------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
 | In-process | The server's npm package inside the test process                    | Tests that need to reach inside the server; fast feedback    | Not the image people deploy                                          |
 | Docker     | The image, run on the continuous integration (CI) runner, over http | The real image, any version, no secrets, about a minute each | No encryption in transit, no proxy, no real network                  |
-| Fly        | The image deployed to Fly.io, over https and websockets             | Timing, proxies, dropped and half-open connections           | Slower (about 4 minutes), and sometimes fails for reasons of its own |
+| Fly        | The image deployed to Fly.io, over https and websockets             | Timing, proxies, dropped and half-open connections           | Slower (about 4 minutes), sometime flakey |
 
-Docker is the gate: the long lists of versions run there, on every pull request, and a failure is almost always real. Fly is the sample: one pair of versions, the newest on each side, run often. A timing bug that shows up one run in twenty is found by repeating the run rather than by testing more versions, so Fly runs on every merge to `main` and every night as well as before a release. When a Fly run fails, read the log before re-running it. A failure to create or deploy the Fly app is Fly's; a failed test is real until shown otherwise, even if the re-run passes.
+PRs are gated on the docker tests. Fly is the sample: one pair of versions, the newest on each side, run often. A timing bug that shows up one run in twenty is found by repeating the run rather than by testing more versions, so Fly runs on every merge to `main` and every night as well as before a release. When a Fly run fails, read the log before re-running it. A failure to create or deploy the Fly app is Fly's; a failed test is real until shown otherwise, even if the re-run passes.
 
 ## What runs
 
