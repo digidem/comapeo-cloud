@@ -1,6 +1,6 @@
-// Checks that two devices can share a project and a photo through a server. Run by
-// client-compat.js in a child process, with a client folder as the working
-// directory, so that @comapeo/core and its dependencies come from that folder.
+// Checks that two devices can share a project and a photo through a server. Run
+// by run.sh with a client folder as the working directory, so that
+// @comapeo/core and its dependencies come from that folder.
 //
 // Usage: node ../../client.js <server base url>
 import { randomBytes } from 'node:crypto'

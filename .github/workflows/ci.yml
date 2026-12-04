@@ -40,20 +40,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      # A release should be tested against every app version in use. Other PRs
-      # only warn, so that an app release does not block unrelated work.
-      - name: Check that each app release has a compatibility client
-        env:
-          LEVEL: ${{ env.RELEASE_PR == 'true' && 'error' || 'warning' }}
-        run: |
-          status=0
-          node test-compat/check-clients.js || status=$?
-          case $status in
-            0) exit 0 ;;
-            1) echo "::$LEVEL::test-compat/clients does not cover every app release; see this step's log" ;;
-            *) echo "::$LEVEL::Could not check the app releases; see this step's log" ;;
-          esac
-          [ "$LEVEL" = warning ]
       # Core's full server tests run at the core in package-lock.json, so a
       # release waits for the open core upgrade. A new core major only warns,
       # because moving to it can take real work.
@@ -99,12 +85,10 @@ jobs:
           node-version-file: .nvmrc
       # The latest core on npm changes without a commit here, so it is only
       # tested on release PRs
-      - name: Install the compatibility clients
-        run: npm run compat:install ${{ env.RELEASE_PR == 'true' && '-- --latest' || '' }}
       - name: Check that app versions in use can sync through the image
         env:
           SERVER_IMAGE: comapeo-cloud:ci
-        run: npm run compat
+        run: test-compat/run.sh ${{ env.RELEASE_PR == 'true' && '--latest' || '' }}
       # Pushes the image that was just tested, not a rebuild
       - name: Push candidate
         if: env.PUSH_CANDIDATE == 'true'

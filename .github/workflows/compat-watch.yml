@@ -137,11 +137,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      - run: npm run compat:install -- --latest
       - name: Run the client compatibility test
         env:
           SERVER_IMAGE: ${{ matrix.server == 'main' && env.WATCH_IMAGE || format('ghcr.io/digidem/comapeo-cloud:{0}', matrix.server) }}
-        run: npm run compat
+        run: test-compat/run.sh --latest
 
   # The released servers that core tests against, from core's list
   server-list:
@@ -159,22 +158,9 @@ jobs:
           released=$(curl --fail --silent --show-error --retry 3 "$url")
           echo "servers=$(jq -c '["main"] + .' <<<"$released")" >> "$GITHUB_OUTPUT"
 
-  check-clients:
-    name: Every app release has a client
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-      - run: node test-compat/check-clients.js
-
   report:
     name: Report
-    needs: [image, core-docker, core-fly, server-list, clients, check-clients]
+    needs: [image, core-docker, core-fly, server-list, clients]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
