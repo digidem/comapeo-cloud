@@ -64,8 +64,14 @@ export function createTestServer(t, serverOptions) {
     ...TEST_SERVER_DEFAULTS,
     ...serverOptions,
   })
-  t.after(() => server.close())
-  checkResponsesMatchSchemas(t, server)
+  const assertResponsesMatchSchemas = checkResponsesMatchSchemas(server)
+  t.after(async () => {
+    try {
+      await server.close()
+    } finally {
+      assertResponsesMatchSchemas()
+    }
+  })
   Object.defineProperty(server, 'deviceId', {
     get() {
       return km.getIdentityKeypair().publicKey.toString('hex')
@@ -79,13 +85,13 @@ export function createTestServer(t, serverOptions) {
  * Fastify serialises a response to fit its schema without validating it, so a
  * handler that returns the wrong shape gets it coerced. This checks every JSON
  * response of the test server against its schema, and that serialising changed
- * nothing except leaving out fields the schema forbids and filling in the
- * schema's defaults.
+ * nothing except filling in the schema's defaults. Responses with a status the
+ * route has no schema for are not checked.
  *
- * @param {TestContext} t
  * @param {FastifyInstance} server
+ * @returns {() => void} Throws if any response so far did not match
  */
-function checkResponsesMatchSchemas(t, server) {
+function checkResponsesMatchSchemas(server) {
   /** @type {WeakMap<object, unknown>} */
   const expectedBodies = new WeakMap()
   /** @type {string[]} */
@@ -99,6 +105,10 @@ function checkResponsesMatchSchemas(t, server) {
     if (!schema) return payload
 
     const expected = JSON.parse(JSON.stringify(payload))
+    // Core adds `forks` to every doc, and the doc schemas leave it out on purpose
+    for (const doc of [expected.data].flat()) {
+      if (doc && typeof doc === 'object') delete doc.forks
+    }
     const validate = getValidator(schema)
     if (!validate(expected)) {
       const route = `${req.method} ${req.routeOptions.url} ${status}`
@@ -122,9 +132,8 @@ function checkResponsesMatchSchemas(t, server) {
     return body
   })
 
-  t.after(() =>
-    assert.deepEqual(problems, [], 'responses do not match their schemas'),
-  )
+  return () =>
+    assert.deepEqual(problems, [], 'responses do not match their schemas')
 }
 
 /** @type {WeakMap<object, import('ajv').ValidateFunction>} */
@@ -136,11 +145,7 @@ function getValidator(schema) {
   if (!validate) {
     // One instance per schema: core's schemas have an `$id`, and the list and
     // single-document routes both contain the same one.
-    const ajv = new Ajv({
-      strict: false,
-      removeAdditional: true,
-      useDefaults: true,
-    })
+    const ajv = new Ajv({ strict: false, useDefaults: true })
     addFormats.default(ajv)
     validate = ajv.compile(schema)
     validators.set(schema, validate)
