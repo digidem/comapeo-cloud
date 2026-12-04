@@ -20,6 +20,7 @@ import {
   addTelemetry,
   buildEnvelope,
   parseUserAgent,
+  readEnvironment,
 } from '../src/telemetry.js'
 import {
   createTestServer,
@@ -44,6 +45,7 @@ const ENVIRONMENT = {
   coreVersion: '8.1.0',
   nodeMajor: 24,
   arch: 'x64',
+  os: 'linux',
   distribution: 'docker',
   host: 'other',
   allowedProjectsSet: false,
@@ -192,6 +194,9 @@ test('the envelope matches the fixture', async () => {
       ],
       serverErrors: 3,
       pending: [],
+      countingSince: 0,
+      lastAttemptAt: null,
+      lastSentAt: null,
     },
     environment: {
       ...ENVIRONMENT,
@@ -291,8 +296,8 @@ test('User-Agent parsing', () => {
 })
 
 test('first report is sent an hour after start, then every 24 hours', async (t) => {
-  const { endpoint, start } = await setup(t, { now: NOV_15 })
-  const telemetry = start()
+  const { endpoint, infoLogs, start } = await setup(t, { now: NOV_15 })
+  const telemetry = await start()
   await settle(telemetry)
 
   t.mock.timers.tick(HOUR - 1)
@@ -312,18 +317,23 @@ test('first report is sent an hour after start, then every 24 hours', async (t) 
     endpoint.requests.map((r) => r.lines.map((l) => l.properties.report_month)),
     [['2026-11'], ['2026-11']],
   )
+  // Deployers can't see debug logs, so each send is printed at info
+  assert.deepEqual(
+    infoLogs.map(([obj]) => obj),
+    endpoint.requests.map((r) => ({ telemetryReports: r.lines })),
+  )
 })
 
 test('counts survive a restart', async (t) => {
   const { endpoint, projects, start } = await setup(t, { now: NOV_15 })
   const [a, b] = projects
-  const first = start()
+  const first = await start()
   first.recordSync(a, 'comapeo-core/8.1.0')
   first.recordSync(b, 'comapeo-core/8.1.0')
   first.recordServerError()
   await first.close()
 
-  const second = start()
+  const second = await start()
   await second.send()
   const [report] = endpoint.requests[0]?.lines ?? []
   assert(report)
@@ -342,12 +352,12 @@ test('counts survive a restart', async (t) => {
 
 test('rollover while stopped sends the previous month once', async (t) => {
   const { endpoint, projects, start } = await setup(t, { now: NOV_15 })
-  const first = start()
+  const first = await start()
   first.recordSync(projects[0], 'comapeo-core/8.1.0')
   await first.close()
 
   t.mock.timers.setTime(DEC_2)
-  const second = start()
+  const second = await start()
   t.mock.timers.tick(HOUR)
   await endpoint.waitForRequests(1)
   await settle(second)
@@ -366,19 +376,16 @@ test('rollover while stopped sends the previous month once', async (t) => {
   await second.close()
 })
 
-test('rollover while suspended: a sync arriving first starts the new month', async (t) => {
+test('rollover while suspended: a sync on waking starts the new month and sends', async (t) => {
   const { endpoint, projects, start } = await setup(t, { now: NOV_30_LATE })
-  const telemetry = start()
+  const telemetry = await start()
   telemetry.recordSync(projects[0], 'comapeo-core/8.1.0')
   await settle(telemetry)
+  assert.equal(endpoint.requests.length, 0)
 
   // Timers are frozen while suspended, so the clock jumps without them firing
   t.mock.timers.setTime(DEC_2)
   telemetry.recordSync(projects[1], 'comapeo-core/8.1.0')
-  await settle(telemetry)
-  assert.equal(endpoint.requests.length, 0)
-
-  t.mock.timers.tick(HOUR)
   await endpoint.waitForRequests(1)
   await settle(telemetry)
   t.mock.timers.tick(DAY)
@@ -393,13 +400,101 @@ test('rollover while suspended: a sync arriving first starts the new month', asy
   assert.equal(dec?.properties.projects_synced_bucket, '1')
 })
 
+test('a request after 25 hours of suspension sends, without the timers firing', async (t) => {
+  const { endpoint, projects, start } = await setup(t, { now: NOV_15 })
+  const telemetry = await start()
+  telemetry.recordSync(projects[0], 'comapeo-core/8.1.0')
+  await settle(telemetry)
+
+  t.mock.timers.setTime(NOV_15 + 25 * HOUR)
+  telemetry.recordSync(projects[1], 'comapeo-core/8.1.0')
+  await endpoint.waitForRequests(1)
+  await settle(telemetry)
+
+  // Not again until a day after that send
+  t.mock.timers.setTime(NOV_15 + 48 * HOUR)
+  telemetry.recordServerError()
+  await settle(telemetry)
+  assert.equal(endpoint.requests.length, 1)
+
+  t.mock.timers.setTime(NOV_15 + 50 * HOUR)
+  telemetry.recordServerError()
+  await endpoint.waitForRequests(2)
+  await settle(telemetry)
+  const [first, second] = endpoint.requests
+  assert.equal(first?.lines[0]?.properties.projects_synced_bucket, '2to5')
+  assert.equal(second?.lines[0]?.properties.server_errors_bucket, '1to10')
+})
+
+test('a failed send is not retried by requests until a day later', async (t) => {
+  let fail = true
+  const { endpoint, projects, start } = await setup(t, {
+    now: NOV_15,
+    status: () => (fail ? 503 : 202),
+  })
+  const telemetry = await start()
+  t.mock.timers.setTime(NOV_15 + 2 * HOUR)
+  telemetry.recordSync(projects[0], 'comapeo-core/8.1.0')
+  await endpoint.waitForRequests(1)
+  await settle(telemetry)
+  fail = false
+
+  t.mock.timers.setTime(NOV_15 + 20 * HOUR)
+  telemetry.recordSync(projects[1], 'comapeo-core/8.1.0')
+  await settle(telemetry)
+  assert.equal(endpoint.requests.length, 1)
+
+  t.mock.timers.setTime(NOV_15 + 26 * HOUR)
+  telemetry.recordSync(projects[1], 'comapeo-core/8.1.0')
+  await endpoint.waitForRequests(2)
+  assert.equal(endpoint.requests[1]?.status, 202)
+})
+
+test('a restart does not send early', async (t) => {
+  const { endpoint, start } = await setup(t, { now: NOV_15 })
+  const first = await start()
+  t.mock.timers.tick(HOUR)
+  await endpoint.waitForRequests(1)
+  await first.close()
+
+  t.mock.timers.setTime(NOV_15 + 3 * HOUR)
+  const second = await start()
+  t.mock.timers.tick(HOUR)
+  await settle(second)
+  assert.equal(endpoint.requests.length, 1)
+  t.mock.timers.tick(21 * HOUR)
+  await endpoint.waitForRequests(2)
+})
+
+test('os is reported as linux, macos, windows or other', () => {
+  /** @type {Array<[NodeJS.Platform, string]>} */
+  const cases = [
+    ['linux', 'linux'],
+    ['darwin', 'macos'],
+    ['win32', 'windows'],
+    ['freebsd', 'other'],
+  ]
+  for (const [platform, os] of cases) {
+    const environment = readEnvironment(
+      { env: {}, arch: 'x64', platform, versions: process.versions },
+      {
+        cloudVersion: '1.0.0',
+        coreVersion: '8.1.0',
+        allowedProjectsSet: false,
+        syncTimeoutSet: false,
+      },
+    )
+    assert.equal(environment.os, os)
+  }
+})
+
 test('rollover with a failing endpoint keeps the previous month until it is accepted', async (t) => {
   let fail = true
   const { endpoint, projects, start } = await setup(t, {
     now: NOV_30_LATE,
     status: () => (fail ? 503 : 202),
   })
-  const telemetry = start()
+  const telemetry = await start()
   telemetry.recordSync(projects[0], 'comapeo-core/8.1.0')
   t.mock.timers.tick(HOUR)
   await endpoint.waitForRequests(1)
@@ -433,7 +528,7 @@ test('pending reports older than three months are dropped', async (t) => {
     now: NOV_15,
     status: () => 503,
   })
-  const telemetry = start()
+  const telemetry = await start()
   telemetry.recordSync(projects[0], 'comapeo-core/8.1.0')
   for (const month of ['2026-12', '2027-01', '2027-02', '2027-03']) {
     t.mock.timers.setTime(Date.parse(`${month}-15T12:00:00Z`))
@@ -450,7 +545,7 @@ test('pending reports older than three months are dropped', async (t) => {
 test('a hanging endpoint does not delay shutdown', async (t) => {
   const hanging = await startEndpoint(t, () => null)
   const { start } = await setup(t, { now: NOV_15, endpoint: hanging.url })
-  const telemetry = start()
+  const telemetry = await start()
   const sending = telemetry.send()
   await hanging.waitForRequests(1)
   const closedAt = performance.now()
@@ -467,7 +562,7 @@ test('an unreachable endpoint is logged at debug and nothing throws', async (t) 
     now: NOV_15,
     endpoint: 'http://127.0.0.1:9/v1',
   })
-  const other = unreachable.start()
+  const other = await unreachable.start()
   await other.send()
   await other.close()
   assert(
@@ -482,7 +577,7 @@ test('more than 20 clients: the 20 with most projects and one other entry', asyn
     now: NOV_15,
     projectCount: 8,
   })
-  const telemetry = start()
+  const telemetry = await start()
   // Client i syncs with i + 1 projects for the first eight, one each after
   for (let i = 0; i < 25; i++) {
     const count = i < 8 ? i + 1 : 1
@@ -513,7 +608,7 @@ test('clients beyond what is stored still make a single other entry', async (t) 
     now: NOV_15,
     projectCount: 8,
   })
-  const telemetry = start()
+  const telemetry = await start()
   for (let i = 0; i < 150; i++) {
     for (const project of projects.slice(0, i >= 140 ? 8 : 1)) {
       telemetry.recordSync(project, `comapeo-core/8.0.${i}`)
@@ -536,7 +631,7 @@ test('clients beyond what is stored still make a single other entry', async (t) 
 
 test('state is written atomically, with only the expected files', async (t) => {
   const { projects, start, storageDir } = await setup(t, { now: NOV_15 })
-  const telemetry = start()
+  const telemetry = await start()
   telemetry.recordSync(projects[0], 'comapeo-core/8.1.0')
   await telemetry.close()
   assert.deepEqual((await fsPromises.readdir(storageDir)).sort(), [
@@ -548,7 +643,7 @@ test('state is written atomically, with only the expected files', async (t) => {
   ).trim()
   assert.match(id, /^[0-9a-f-]{36}$/u)
 
-  const again = start()
+  const again = await start()
   await again.send()
   await again.close()
   const idAfter = (
@@ -578,23 +673,26 @@ test('server.js: telemetry is on by default and says so', async (t) => {
  * @param {number} [options.projectCount]
  */
 async function setup(t, { now, status, endpoint: url, projectCount = 2 }) {
+  /** @type {Telemetry[]} */
+  const started = []
+  // Registered first so that instances close before their directory is removed
+  t.after(() => Promise.all(started.map((s) => s.close())))
   const endpoint = await startEndpoint(t, status)
   const storageDir = await tempDir(t)
   const projects = Array.from({ length: projectCount }, randomProjectPublicId)
   /** @type {string[]} */
   const debugLogs = []
+  /** @type {unknown[][]} */
+  const infoLogs = []
   const log = /** @type {any} */ ({
     debug: (/** @type {unknown[]} */ ...args) =>
       debugLogs.push(args.map((a) => String(a)).join(' ')),
-    info() {},
+    info: (/** @type {unknown[]} */ ...args) => infoLogs.push(args),
     warn() {},
     error() {},
   })
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now })
-  /** @type {Telemetry[]} */
-  const started = []
-  t.after(() => Promise.all(started.map((s) => s.close())))
-  const start = () => {
+  const start = async () => {
     const telemetry = new Telemetry({
       storageDir,
       environment: ENVIRONMENT,
@@ -604,12 +702,14 @@ async function setup(t, { now, status, endpoint: url, projectCount = 2 }) {
     })
     telemetry.start()
     started.push(telemetry)
+    await telemetry.idle()
     return telemetry
   }
   return {
     endpoint,
     storageDir,
     debugLogs,
+    infoLogs,
     start,
     projects: /** @type {[string, string, ...string[]]} */ (projects),
   }
@@ -694,7 +794,7 @@ function assertOnlyKnownFields(envelope) {
     'os',
     'os_version',
     'app_locale',
-    'device_locale',
+    'device_locales',
     'country',
   ])
   assert.deepEqual(Object.keys(envelope.properties), [
@@ -731,6 +831,9 @@ function emptyState(month) {
     clients: [],
     serverErrors: 0,
     pending: [],
+    countingSince: 0,
+    lastAttemptAt: null,
+    lastSentAt: null,
   }
 }
 

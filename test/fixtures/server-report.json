@@ -17,7 +17,7 @@
     "os": "linux",
     "os_version": null,
     "app_locale": null,
-    "device_locale": null,
+    "device_locales": null,
     "country": null
   },
   "properties": {

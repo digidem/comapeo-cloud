@@ -19,8 +19,11 @@ const PROJECT_PUBLIC_ID_REGEX = /^[0-9A-Za-z]{52}$/u
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u
 
-const FIRST_SEND_DELAY_MS = 60 * 60 * 1000
-const SEND_INTERVAL_MS = 24 * 60 * 60 * 1000
+const HOUR_MS = 60 * 60 * 1000
+const FIRST_SEND_AFTER_MS = HOUR_MS
+const SEND_EVERY_MS = 24 * HOUR_MS
+// Hourly checks against the wall clock, because Fly freezes timers while a machine is suspended
+const CHECK_EVERY_MS = HOUR_MS
 const SEND_TIMEOUT_MS = 10_000
 const MAX_PENDING_AGE_MONTHS = 3
 const MAX_REPORTED_CLIENTS = 20
@@ -29,6 +32,8 @@ const MAX_STORED_CLIENTS = 100
 
 const KNOWN_APP_NAMES = new Set(['CoMapeo-Mobile', 'CoMapeo-Desktop'])
 const PLATFORMS = new Set(['android', 'ios', 'windows', 'macos', 'linux'])
+/** @type {Partial<Record<NodeJS.Platform, string>>} */
+const OS_NAMES = { linux: 'linux', darwin: 'macos', win32: 'windows' }
 const VERSION_PATTERN = '[0-9A-Za-z.+\\-]{1,32}'
 const APP_TOKEN_REGEX = new RegExp(
   `^([A-Za-z][A-Za-z0-9\\-]{0,31})/(${VERSION_PATTERN}) \\(([a-z]+)\\)(?:\\s|$)`,
@@ -89,6 +94,9 @@ const CORE_TOKEN_REGEX = new RegExp(
  * @prop {Array<Client & { projects: string[] }>} clients
  * @prop {number} serverErrors
  * @prop {Envelope[]} pending
+ * @prop {number} countingSince
+ * @prop {number | null} lastAttemptAt
+ * @prop {number | null} lastSentAt
  */
 
 /**
@@ -97,6 +105,7 @@ const CORE_TOKEN_REGEX = new RegExp(
  * @prop {string} coreVersion
  * @prop {number} nodeMajor
  * @prop {string} arch
+ * @prop {string} os
  * @prop {'docker' | 'npm'} distribution
  * @prop {'fly' | 'other'} host
  * @prop {boolean} allowedProjectsSet
@@ -156,7 +165,7 @@ export function addTelemetry(fastify, options) {
 }
 
 /**
- * @param {Pick<NodeJS.Process, 'env' | 'arch' | 'versions'>} proc
+ * @param {Pick<NodeJS.Process, 'env' | 'arch' | 'platform' | 'versions'>} proc
  * @param {{ cloudVersion: string, coreVersion: string, allowedProjectsSet: boolean, syncTimeoutSet: boolean }} options
  * @returns {Environment}
  */
@@ -165,6 +174,7 @@ export function readEnvironment(proc, options) {
     ...options,
     nodeMajor: Number.parseInt(proc.versions.node, 10),
     arch: proc.arch,
+    os: OS_NAMES[proc.platform] ?? 'other',
     distribution:
       proc.env.COMAPEO_CLOUD_DISTRIBUTION === 'docker' ? 'docker' : 'npm',
     host: proc.env.FLY_APP_NAME ? 'fly' : 'other',
@@ -185,12 +195,10 @@ export class Telemetry {
   /** @type {Promise<void>} */
   #queue = Promise.resolve()
   #writeQueued = false
-  /** @type {ReturnType<typeof setTimeout> | undefined} */
-  #firstTimer
   /** @type {ReturnType<typeof setInterval> | undefined} */
-  #intervalTimer
-  /** @type {Promise<void>} */
-  #sending = Promise.resolve()
+  #timer
+  /** @type {Set<Promise<void>>} */
+  #inFlight = new Set()
   #abortController = new AbortController()
   #closed = false
 
@@ -219,12 +227,13 @@ export class Telemetry {
       await this.#rollOver()
       this.#persist()
     })
-    this.#firstTimer = setTimeout(() => {
-      this.#intervalTimer = setInterval(() => this.#tick(), SEND_INTERVAL_MS)
-      this.#intervalTimer.unref()
-      this.#tick()
-    }, FIRST_SEND_DELAY_MS)
-    this.#firstTimer.unref()
+    this.#timer = setInterval(() => {
+      this.#enqueue(async () => {
+        await this.#rollOver()
+        this.#sendIfDue()
+      })
+    }, CHECK_EVERY_MS)
+    this.#timer.unref()
   }
 
   /**
@@ -252,6 +261,7 @@ export class Telemetry {
       }
       changed = addToSet(entry.projects, projectPublicId) || changed
       if (changed) this.#persist()
+      this.#sendIfDue()
     })
   }
 
@@ -260,6 +270,7 @@ export class Telemetry {
       await this.#rollOver()
       this.#requireState().serverErrors++
       this.#persist()
+      this.#sendIfDue()
     })
   }
 
@@ -267,22 +278,24 @@ export class Telemetry {
   async send() {
     /** @type {Envelope[]} */
     let lines = []
+    let attemptAt = 0
     await this.#enqueue(async () => {
       await this.#rollOver()
       const state = this.#requireState()
+      attemptAt = Date.now()
       const current = buildEnvelope({
         subjectId: this.#requireSubjectId(),
         state,
         environment: this.#environment,
         projectCount: (await this.#listProjects()).length,
-        now: Date.now(),
+        now: attemptAt,
       })
       lines = [...state.pending, current]
+      state.lastAttemptAt = attemptAt
+      this.#persist()
     })
     if (this.#closed || lines.length === 0) return
-    for (const line of lines) {
-      this.#log.debug({ telemetryReport: line }, 'telemetry report')
-    }
+    this.#log.info({ telemetryReports: lines }, 'Sending telemetry report')
     try {
       const response = await fetch(this.#endpoint, {
         method: 'POST',
@@ -311,9 +324,9 @@ export class Telemetry {
     const sent = new Set(lines.map((line) => line.event_id))
     await this.#enqueue(async () => {
       const state = this.#requireState()
-      const before = state.pending.length
       state.pending = state.pending.filter((p) => !sent.has(p.event_id))
-      if (state.pending.length !== before) this.#persist()
+      state.lastSentAt = attemptAt
+      this.#persist()
     })
   }
 
@@ -321,9 +334,9 @@ export class Telemetry {
   async idle() {
     /** @type {Promise<void> | undefined} */
     let queue
-    while (queue !== this.#queue) {
+    while (queue !== this.#queue || this.#inFlight.size > 0) {
       queue = this.#queue
-      await this.#sending
+      await Promise.all(this.#inFlight)
       await queue
     }
   }
@@ -331,16 +344,24 @@ export class Telemetry {
   /** Stops the timers and any request in flight, and waits for state to be written. */
   async close() {
     this.#closed = true
-    clearTimeout(this.#firstTimer)
-    clearInterval(this.#intervalTimer)
+    clearInterval(this.#timer)
     this.#abortController.abort()
     await this.idle()
   }
 
-  #tick() {
-    this.#sending = this.send().catch((err) => {
-      this.#log.debug({ err }, 'telemetry report failed')
-    })
+  /** Call only from inside the queue, so that two checks cannot both start a send. */
+  #sendIfDue() {
+    const state = this.#requireState()
+    const now = Date.now()
+    if (this.#closed || !isDue(state, now)) return
+    state.lastAttemptAt = now
+    this.#persist()
+    const sending = this.send()
+      .catch((err) => {
+        this.#log.debug({ err }, 'telemetry report failed')
+      })
+      .finally(() => this.#inFlight.delete(sending))
+    this.#inFlight.add(sending)
   }
 
   /**
@@ -378,7 +399,9 @@ export class Telemetry {
       now: endOfMonth(state.month),
     })
     this.#state = {
-      ...emptyState(month),
+      ...emptyState(month, state.countingSince),
+      lastAttemptAt: state.lastAttemptAt,
+      lastSentAt: state.lastSentAt,
       pending: [...state.pending, finalReport].filter(
         (p) =>
           monthsBetween(p.properties.report_month, month) <=
@@ -417,7 +440,7 @@ export class Telemetry {
         this.#log.debug({ err }, 'telemetry state unreadable, starting afresh')
       }
     }
-    return emptyState(monthOf(Date.now()))
+    return emptyState(monthOf(Date.now()), Date.now())
   }
 
   #requireState() {
@@ -509,10 +532,10 @@ export function buildEnvelope({
       environment: environment.cloudVersion.includes('-')
         ? 'pre'
         : 'production',
-      os: 'linux',
+      os: environment.os,
       os_version: null,
       app_locale: null,
-      device_locale: null,
+      device_locales: null,
       country: null,
     },
     properties,
@@ -623,10 +646,29 @@ function monthsBetween(from, to) {
 }
 
 /**
+ * @param {State} state
+ * @param {number} now
+ */
+function isDue(state, now) {
+  // A failed send waits for the next day, not the next request
+  if (
+    state.lastAttemptAt !== null &&
+    now - state.lastAttemptAt < SEND_EVERY_MS
+  ) {
+    return false
+  }
+  if (state.lastSentAt === null) {
+    return now - state.countingSince >= FIRST_SEND_AFTER_MS
+  }
+  return now - state.lastSentAt >= SEND_EVERY_MS
+}
+
+/**
  * @param {string} month
+ * @param {number} countingSince
  * @returns {State}
  */
-function emptyState(month) {
+function emptyState(month, countingSince) {
   return {
     version: STATE_VERSION,
     month,
@@ -634,6 +676,9 @@ function emptyState(month) {
     clients: [],
     serverErrors: 0,
     pending: [],
+    countingSince,
+    lastAttemptAt: null,
+    lastSentAt: null,
   }
 }
 
@@ -651,7 +696,10 @@ function isState(value) {
     Array.isArray(v.projects) &&
     Array.isArray(v.clients) &&
     typeof v.serverErrors === 'number' &&
-    Array.isArray(v.pending)
+    Array.isArray(v.pending) &&
+    typeof v.countingSince === 'number' &&
+    (v.lastAttemptAt === null || typeof v.lastAttemptAt === 'number') &&
+    (v.lastSentAt === null || typeof v.lastSentAt === 'number')
   )
 }
 
