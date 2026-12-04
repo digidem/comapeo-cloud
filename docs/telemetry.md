@@ -1,0 +1,110 @@
+# Telemetry
+
+From 1.0.0, a CoMapeo Cloud server sends Awana Digital a short report once a day. It tells us how many servers are running, which versions of the server and of the apps they see, and roughly how much they are used. We use it to decide which versions need support and fixes, and to show the people who fund CoMapeo that the server is used.
+
+To turn it off, set the environment variable `TELEMETRY=false` and restart the server. It accepts `true` or `false`; anything else stops the server from starting. When it is off, nothing is sent and no telemetry files are created.
+
+## What is sent
+
+One report per calendar month (UTC), sent again each day while the month lasts, so the last one received for a month is its total. Each report has:
+
+| Field                                      | What it is                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| identifier                                 | A random identifier for this server (see [below](#the-identifier))                                                                                                                                                                                                                               |
+| `app_version`                              | The version of CoMapeo Cloud                                                                                                                                                                                                                                                                     |
+| `report_month`                             | The month the report covers, such as `2026-12`                                                                                                                                                                                                                                                   |
+| `core_version`                             | The version of `@comapeo/core` the server uses                                                                                                                                                                                                                                                   |
+| `node_major`                               | The major version of Node.js, such as `24`                                                                                                                                                                                                                                                       |
+| `arch`                                     | The processor type: `x64`, `arm64` or `other`                                                                                                                                                                                                                                                    |
+| `distribution`                             | Whether the server runs from the Docker image or from npm                                                                                                                                                                                                                                        |
+| `host`                                     | `fly` if the server runs on Fly.io, otherwise `other`                                                                                                                                                                                                                                            |
+| `project_count`                            | How many projects the server holds                                                                                                                                                                                                                                                               |
+| `projects_synced_bucket`                   | How many projects synced with the server this month, as a range: `0`, `1`, `2to5`, `6to20` or `21plus`                                                                                                                                                                                           |
+| `clients`                                  | The versions of the apps that synced this month. For each: the version of `@comapeo/core` in the app, the app's name, version and platform if the app sends them, and how many projects synced with it as a range (`1`, `2to5` or `6plus`). At most 20 are listed and the rest grouped together. |
+| `allowed_projects_set`, `sync_timeout_set` | Whether `ALLOWED_PROJECTS` and `SYNC_INACTIVITY_TIMEOUT_MS` are set. Their values are not sent.                                                                                                                                                                                                  |
+| `server_errors_bucket`                     | How many requests failed with a server error this month, as a range: `0`, `1to10`, `11to100` or `101plus`                                                                                                                                                                                        |
+
+App names other than CoMapeo Mobile and CoMapeo Desktop are sent as `other`, without a version. Apps built on a version of `@comapeo/core` that does not yet identify itself to the server are listed with the core version `unknown`.
+
+The first report is sent an hour after the server starts. When a month ends, its final report is kept and sent with the next one, and is retried each day until it is received, for up to three months.
+
+## What is never sent
+
+The server's name, its address or hostname, its device ID, the names or IDs of projects, anything about the people or devices that sync with it, their IP addresses, and any project data. Nothing about where the server or its users are.
+
+To count projects that synced, the server keeps their IDs in `telemetry-state.json` in its data directory. Only the count leaves the server.
+
+## The identifier
+
+The identifier is a random number, created the first time the server starts with telemetry on, and kept in the file `telemetry-id` in the data directory. It lets us tell servers apart and see how long they run. It is not derived from anything else about the server.
+
+It stays the same until you delete that file; the server then creates a new one. We considered changing it every month, but with only a few dozen servers each one is close to unique from its other fields anyway, so a changing identifier would only look like protection.
+
+## Where it goes
+
+Reports go to Awana Digital's metrics service at `metrics.comapeo.app`, which does not store the IP address they came from. Only Awana Digital staff can see them.
+
+## Seeing what is sent
+
+The server logs each report at the `debug` log level before sending it, but it logs at `info` by default and there is no setting to change that yet. This is what a report looks like:
+
+```json
+{
+  "event_id": "15907ba2-d364-88da-99ca-350dd3e57026",
+  "stream": "server",
+  "event_name": "server_report",
+  "subject_id": "6f1c4b0e-8d2a-4c3e-9b7f-1a2b3c4d5e6f",
+  "subject_period": null,
+  "session_id": null,
+  "timestamp": 1795003200000,
+  "schema_version": 2,
+  "context": {
+    "app_id": "comapeo-cloud",
+    "app_name": "comapeo-cloud",
+    "app_version": "1.0.0",
+    "build_version": null,
+    "platform": "server",
+    "environment": "production",
+    "os": "linux",
+    "os_version": null,
+    "app_locale": null,
+    "device_locale": null,
+    "country": null
+  },
+  "properties": {
+    "report_month": "2026-11",
+    "core_version": "8.1.0",
+    "node_major": 24,
+    "arch": "x64",
+    "distribution": "docker",
+    "host": "fly",
+    "project_count": 2,
+    "projects_synced_bucket": "2to5",
+    "clients": [
+      {
+        "core_version": "8.1.0",
+        "app_name": "CoMapeo-Mobile",
+        "app_version": "15.0.0",
+        "platform": "android",
+        "projects_bucket": "2to5"
+      },
+      {
+        "core_version": "7.4.0",
+        "app_name": null,
+        "app_version": null,
+        "platform": null,
+        "projects_bucket": "1"
+      }
+    ],
+    "allowed_projects_set": true,
+    "sync_timeout_set": false,
+    "server_errors_bucket": "1to10"
+  }
+}
+```
+
+The fields can change in a minor release; this page will list them. `TELEMETRY=false` will keep turning the report off.
+
+## The npm package
+
+Only the server started by the Docker image or the `comapeo-cloud` command sends reports. A program that uses the package's `createServer()` or its Fastify plugin sends nothing.

@@ -1,0 +1,809 @@
+import { keyToPublicId as projectKeyToPublicId } from '@comapeo/crypto'
+import { WebSocket } from 'ws'
+
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { EventEmitter, once } from 'node:events'
+import fs from 'node:fs'
+import fsPromises from 'node:fs/promises'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import {
+  setTimeout as delay,
+  setImmediate as nextLoop,
+} from 'node:timers/promises'
+
+import {
+  Telemetry,
+  addTelemetry,
+  buildEnvelope,
+  parseUserAgent,
+} from '../src/telemetry.js'
+import {
+  createTestServer,
+  randomAddProjectBody,
+  randomProjectPublicId,
+} from './test-helpers.js'
+
+/** @import { TestContext } from 'node:test' */
+/** @import { Environment, Envelope } from '../src/telemetry.js' */
+
+const HOUR = 60 * 60 * 1000
+const DAY = 24 * HOUR
+const NOV_15 = Date.parse('2026-11-15T12:00:00Z')
+const NOV_30_LATE = Date.parse('2026-11-30T22:00:00Z')
+const DEC_2 = Date.parse('2026-12-02T09:00:00Z')
+
+const FIXTURE_PATH = new URL('./fixtures/server-report.json', import.meta.url)
+
+/** @type {Environment} */
+const ENVIRONMENT = {
+  cloudVersion: '1.0.0',
+  coreVersion: '8.1.0',
+  nodeMajor: 24,
+  arch: 'x64',
+  distribution: 'docker',
+  host: 'other',
+  allowedProjectsSet: false,
+  syncTimeoutSet: false,
+}
+
+test('root onRequest hooks run for the sync websocket route', async (t) => {
+  const server = createTestServer(t)
+  /** @type {string[]} */
+  const seen = []
+  server.addHook('onRequest', (req, _reply, done) => {
+    seen.push(`${req.routeOptions.url} ${req.headers['user-agent'] ?? ''}`)
+    done()
+  })
+  const body = randomAddProjectBody()
+  const projectPublicId = projectKeyToPublicId(
+    Buffer.from(body.projectKey, 'hex'),
+  )
+  await server.inject({ method: 'PUT', url: '/projects', body })
+  await server.inject({ method: 'GET', url: '/info' })
+
+  const ws = await connectSync(t, server, projectPublicId, 'comapeo-core/8.1.0')
+  assert.equal(ws.readyState, ws.OPEN)
+
+  assert.deepEqual(seen, [
+    '/projects lightMyRequest',
+    '/info lightMyRequest',
+    '/sync/:projectPublicId comapeo-core/8.1.0',
+  ])
+})
+
+test('the server counts sync connections and server errors, and the report names nothing', async (t) => {
+  const endpoint = await startEndpoint(t)
+  const storageDir = await tempDir(t)
+  const serverName = 'Riverside Monitoring Server'
+  const server = createTestServer(t, { serverName })
+  server.get('/boom', async () => {
+    throw new Error('boom')
+  })
+  const telemetry = addTelemetry(server, {
+    storageDir,
+    environment: ENVIRONMENT,
+    endpoint: endpoint.url,
+  })
+
+  const body = randomAddProjectBody()
+  const projectPublicId = projectKeyToPublicId(
+    Buffer.from(body.projectKey, 'hex'),
+  )
+  await server.inject({ method: 'PUT', url: '/projects', body })
+  const { deviceId } = (
+    await server.inject({ method: 'GET', url: '/info' })
+  ).json().data
+  await server.inject({ method: 'GET', url: '/boom' })
+  await server.inject({ method: 'GET', url: '/boom' })
+
+  await connectSync(
+    t,
+    server,
+    projectPublicId,
+    'CoMapeo-Mobile/15.0.0 (android) comapeo-core/8.1.0',
+  )
+  await connectSync(t, server, projectPublicId, 'comapeo-core/7.4.0')
+  // A project the server does not hold is never counted or stored
+  const unknownProject = randomProjectPublicId()
+  const res = await server.inject({
+    method: 'GET',
+    url: '/sync/' + unknownProject,
+    headers: { connection: 'upgrade', upgrade: 'websocket' },
+  })
+  assert.equal(res.statusCode, 404)
+
+  await telemetry.send()
+  const [request] = endpoint.requests
+  assert(request)
+  assert.equal(request.headers['content-type'], 'application/x-ndjson')
+  assert.match(request.headers.authorization ?? '', /^Bearer \S+$/u)
+  assert.equal(request.lines.length, 1)
+  const report = request.lines[0]
+  assert(report)
+  assert.equal(report.properties.project_count, 1)
+  assert.equal(report.properties.projects_synced_bucket, '1')
+  assert.equal(report.properties.server_errors_bucket, '1to10')
+  assert.deepEqual(report.properties.clients, [
+    {
+      core_version: '7.4.0',
+      app_name: null,
+      app_version: null,
+      platform: null,
+      projects_bucket: '1',
+    },
+    {
+      core_version: '8.1.0',
+      app_name: 'CoMapeo-Mobile',
+      app_version: '15.0.0',
+      platform: 'android',
+      projects_bucket: '1',
+    },
+  ])
+
+  const address = server.server.address()
+  assert(address && typeof address === 'object')
+  const forbidden = [
+    serverName,
+    body.projectName,
+    deviceId,
+    projectPublicId,
+    unknownProject,
+    body.projectKey,
+    os.hostname(),
+    'localhost',
+    '127.0.0.1',
+    `:${address.port}`,
+    storageDir,
+  ]
+  for (const value of forbidden) {
+    assert(!request.body.includes(value), `report contains ${value}`)
+  }
+  assertOnlyKnownFields(report)
+
+  const state = await fsPromises.readFile(
+    path.join(storageDir, 'telemetry-state.json'),
+    'utf8',
+  )
+  assert(state.includes(projectPublicId), 'project IDs stay on the server')
+  assert(!state.includes(unknownProject))
+})
+
+test('the envelope matches the fixture', async () => {
+  const fixture = JSON.parse(await fsPromises.readFile(FIXTURE_PATH, 'utf8'))
+  const [a, b] = [randomProjectPublicId(), randomProjectPublicId()]
+  const envelope = buildEnvelope({
+    subjectId: fixture.subject_id,
+    state: {
+      version: 1,
+      month: '2026-11',
+      projects: [a, b],
+      clients: [
+        { ...parseUserAgent('comapeo-core/7.4.0'), projects: [a] },
+        {
+          ...parseUserAgent(
+            'CoMapeo-Mobile/15.0.0 (android) comapeo-core/8.1.0',
+          ),
+          projects: [a, b],
+        },
+      ],
+      serverErrors: 3,
+      pending: [],
+    },
+    environment: {
+      ...ENVIRONMENT,
+      distribution: 'docker',
+      host: 'fly',
+      allowedProjectsSet: true,
+    },
+    projectCount: 2,
+    now: fixture.timestamp,
+  })
+  assert.deepEqual(JSON.parse(JSON.stringify(envelope)), fixture)
+  assert(!('sent_at' in envelope))
+  assertOnlyKnownFields(envelope)
+})
+
+test('an unchanged report keeps its event ID, a changed one does not', () => {
+  const input = {
+    subjectId: crypto.randomUUID(),
+    state: emptyState('2026-11'),
+    environment: ENVIRONMENT,
+    projectCount: 1,
+    now: NOV_15,
+  }
+  const first = buildEnvelope(input)
+  assert.equal(
+    buildEnvelope({ ...input, now: NOV_15 + DAY }).event_id,
+    first.event_id,
+  )
+  assert.notEqual(
+    buildEnvelope({ ...input, projectCount: 2 }).event_id,
+    first.event_id,
+  )
+  assert.match(first.event_id, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab]/u)
+})
+
+test('context marks prerelease versions as pre', () => {
+  const envelope = buildEnvelope({
+    subjectId: crypto.randomUUID(),
+    state: emptyState('2026-11'),
+    environment: { ...ENVIRONMENT, cloudVersion: '1.0.0-next.2' },
+    projectCount: 0,
+    now: NOV_15,
+  })
+  assert.equal(envelope.context.environment, 'pre')
+  assert.equal(envelope.context.app_version, '1.0.0-next.2')
+})
+
+test('User-Agent parsing', () => {
+  const none = { app_name: null, app_version: null, platform: null }
+  /** @type {Array<[string, object]>} */
+  const cases = [
+    ['', { core_version: 'unknown', ...none }],
+    ['comapeo-core/8.1.0', { core_version: '8.1.0', ...none }],
+    [
+      'CoMapeo-Mobile/15.0.0 (android) comapeo-core/8.1.0',
+      {
+        core_version: '8.1.0',
+        app_name: 'CoMapeo-Mobile',
+        app_version: '15.0.0',
+        platform: 'android',
+      },
+    ],
+    [
+      'CoMapeo-Desktop/4.0.0-rc.1 (macos) comapeo-core/8.2.0-next.0',
+      {
+        core_version: '8.2.0-next.0',
+        app_name: 'CoMapeo-Desktop',
+        app_version: '4.0.0-rc.1',
+        platform: 'macos',
+      },
+    ],
+    [
+      'Riverside-Field-App/2.1.0 (linux) comapeo-core/8.1.0',
+      {
+        core_version: '8.1.0',
+        app_name: 'other',
+        app_version: null,
+        platform: 'linux',
+      },
+    ],
+    // Malformed: bad platform, missing parentheses, over-long or odd version
+    [
+      'CoMapeo-Mobile/15.0.0 (beos) comapeo-core/8.1.0',
+      { core_version: '8.1.0', ...none },
+    ],
+    ['CoMapeo-Mobile/15.0.0 android', { core_version: 'unknown', ...none }],
+    [`comapeo-core/${'1'.repeat(33)}`, { core_version: 'unknown', ...none }],
+    ['comapeo-core/8.1.0;drop', { core_version: 'unknown', ...none }],
+    ['xcomapeo-core/8.1.0', { core_version: 'unknown', ...none }],
+    ['Mozilla/5.0 (X11; Linux x86_64)', { core_version: 'unknown', ...none }],
+    ['node', { core_version: 'unknown', ...none }],
+  ]
+  assert.deepEqual(parseUserAgent(), { core_version: 'unknown', ...none })
+  for (const [userAgent, expected] of cases) {
+    assert.deepEqual(parseUserAgent(userAgent), expected, String(userAgent))
+  }
+})
+
+test('first report is sent an hour after start, then every 24 hours', async (t) => {
+  const { endpoint, start } = await setup(t, { now: NOV_15 })
+  const telemetry = start()
+  await settle(telemetry)
+
+  t.mock.timers.tick(HOUR - 1)
+  await settle(telemetry)
+  assert.equal(endpoint.requests.length, 0)
+
+  t.mock.timers.tick(1)
+  await endpoint.waitForRequests(1)
+
+  t.mock.timers.tick(DAY - 1)
+  await settle(telemetry)
+  assert.equal(endpoint.requests.length, 1)
+  t.mock.timers.tick(1)
+  await endpoint.waitForRequests(2)
+
+  assert.deepEqual(
+    endpoint.requests.map((r) => r.lines.map((l) => l.properties.report_month)),
+    [['2026-11'], ['2026-11']],
+  )
+})
+
+test('counts survive a restart', async (t) => {
+  const { endpoint, projects, start } = await setup(t, { now: NOV_15 })
+  const [a, b] = projects
+  const first = start()
+  first.recordSync(a, 'comapeo-core/8.1.0')
+  first.recordSync(b, 'comapeo-core/8.1.0')
+  first.recordServerError()
+  await first.close()
+
+  const second = start()
+  await second.send()
+  const [report] = endpoint.requests[0]?.lines ?? []
+  assert(report)
+  assert.equal(report.properties.projects_synced_bucket, '2to5')
+  assert.equal(report.properties.server_errors_bucket, '1to10')
+  assert.deepEqual(report.properties.clients, [
+    {
+      core_version: '8.1.0',
+      app_name: null,
+      app_version: null,
+      platform: null,
+      projects_bucket: '2to5',
+    },
+  ])
+})
+
+test('rollover while stopped sends the previous month once', async (t) => {
+  const { endpoint, projects, start } = await setup(t, { now: NOV_15 })
+  const first = start()
+  first.recordSync(projects[0], 'comapeo-core/8.1.0')
+  await first.close()
+
+  t.mock.timers.setTime(DEC_2)
+  const second = start()
+  t.mock.timers.tick(HOUR)
+  await endpoint.waitForRequests(1)
+  await settle(second)
+  t.mock.timers.tick(DAY)
+  await endpoint.waitForRequests(2)
+
+  assert.deepEqual(reportMonths(endpoint), [
+    ['2026-11', '2026-12'],
+    ['2026-12'],
+  ])
+  const [nov, dec] = endpoint.requests[0]?.lines ?? []
+  assert.equal(nov?.properties.projects_synced_bucket, '1')
+  assert.equal(dec?.properties.projects_synced_bucket, '0')
+  assert(nov && nov.timestamp < Date.parse('2026-12-01T00:00:00Z'))
+  assert(nov.timestamp >= Date.parse('2026-11-30T00:00:00Z'))
+  await second.close()
+})
+
+test('rollover while suspended: a sync arriving first starts the new month', async (t) => {
+  const { endpoint, projects, start } = await setup(t, { now: NOV_30_LATE })
+  const telemetry = start()
+  telemetry.recordSync(projects[0], 'comapeo-core/8.1.0')
+  await settle(telemetry)
+
+  // Timers are frozen while suspended, so the clock jumps without them firing
+  t.mock.timers.setTime(DEC_2)
+  telemetry.recordSync(projects[1], 'comapeo-core/8.1.0')
+  await settle(telemetry)
+  assert.equal(endpoint.requests.length, 0)
+
+  t.mock.timers.tick(HOUR)
+  await endpoint.waitForRequests(1)
+  await settle(telemetry)
+  t.mock.timers.tick(DAY)
+  await endpoint.waitForRequests(2)
+
+  assert.deepEqual(reportMonths(endpoint), [
+    ['2026-11', '2026-12'],
+    ['2026-12'],
+  ])
+  const [nov, dec] = endpoint.requests[0]?.lines ?? []
+  assert.equal(nov?.properties.projects_synced_bucket, '1')
+  assert.equal(dec?.properties.projects_synced_bucket, '1')
+})
+
+test('rollover with a failing endpoint keeps the previous month until it is accepted', async (t) => {
+  let fail = true
+  const { endpoint, projects, start } = await setup(t, {
+    now: NOV_30_LATE,
+    status: () => (fail ? 503 : 202),
+  })
+  const telemetry = start()
+  telemetry.recordSync(projects[0], 'comapeo-core/8.1.0')
+  t.mock.timers.tick(HOUR)
+  await endpoint.waitForRequests(1)
+  await settle(telemetry)
+
+  t.mock.timers.tick(DAY)
+  await endpoint.waitForRequests(2)
+  await settle(telemetry)
+  fail = false
+  t.mock.timers.tick(DAY)
+  await endpoint.waitForRequests(3)
+  await settle(telemetry)
+  t.mock.timers.tick(DAY)
+  await endpoint.waitForRequests(4)
+
+  assert.deepEqual(reportMonths(endpoint), [
+    ['2026-11'],
+    ['2026-11', '2026-12'],
+    ['2026-11', '2026-12'],
+    ['2026-12'],
+  ])
+  const accepted = endpoint.requests.filter((r) => r.status === 202)
+  const novAccepted = accepted.flatMap((r) =>
+    r.lines.filter((l) => l.properties.report_month === '2026-11'),
+  )
+  assert.equal(novAccepted.length, 1)
+})
+
+test('pending reports older than three months are dropped', async (t) => {
+  const { endpoint, projects, start } = await setup(t, {
+    now: NOV_15,
+    status: () => 503,
+  })
+  const telemetry = start()
+  telemetry.recordSync(projects[0], 'comapeo-core/8.1.0')
+  for (const month of ['2026-12', '2027-01', '2027-02', '2027-03']) {
+    t.mock.timers.setTime(Date.parse(`${month}-15T12:00:00Z`))
+    await telemetry.send()
+  }
+  assert.deepEqual(reportMonths(endpoint).at(-1), [
+    '2026-12',
+    '2027-01',
+    '2027-02',
+    '2027-03',
+  ])
+})
+
+test('a hanging endpoint does not delay shutdown', async (t) => {
+  const hanging = await startEndpoint(t, () => null)
+  const { start } = await setup(t, { now: NOV_15, endpoint: hanging.url })
+  const telemetry = start()
+  const sending = telemetry.send()
+  await hanging.waitForRequests(1)
+  const closedAt = performance.now()
+  await telemetry.close()
+  await sending
+  assert(
+    performance.now() - closedAt < 1000,
+    'close did not wait for the request',
+  )
+})
+
+test('an unreachable endpoint is logged at debug and nothing throws', async (t) => {
+  const unreachable = await setup(t, {
+    now: NOV_15,
+    endpoint: 'http://127.0.0.1:9/v1',
+  })
+  const other = unreachable.start()
+  await other.send()
+  await other.close()
+  assert(
+    unreachable.debugLogs.some((msg) =>
+      msg.includes('telemetry report failed'),
+    ),
+  )
+})
+
+test('more than 20 clients: the 20 with most projects and one other entry', async (t) => {
+  const { endpoint, projects, start } = await setup(t, {
+    now: NOV_15,
+    projectCount: 8,
+  })
+  const telemetry = start()
+  // Client i syncs with i + 1 projects for the first eight, one each after
+  for (let i = 0; i < 25; i++) {
+    const count = i < 8 ? i + 1 : 1
+    for (const project of projects.slice(0, count)) {
+      telemetry.recordSync(project, `comapeo-core/8.0.${i}`)
+    }
+  }
+  await telemetry.send()
+  const clients = endpoint.requests[0]?.lines[0]?.properties.clients
+  assert(clients)
+  assert.equal(clients.length, 21)
+  assert.deepEqual(
+    clients.slice(0, 3).map((c) => c.core_version),
+    ['8.0.7', '8.0.6', '8.0.5'],
+  )
+  assert.equal(clients[0]?.projects_bucket, '6plus')
+  assert.deepEqual(clients.at(-1), {
+    core_version: 'other',
+    app_name: null,
+    app_version: null,
+    platform: null,
+    projects_bucket: '1',
+  })
+})
+
+test('clients beyond what is stored still make a single other entry', async (t) => {
+  const { endpoint, projects, start, storageDir } = await setup(t, {
+    now: NOV_15,
+    projectCount: 8,
+  })
+  const telemetry = start()
+  for (let i = 0; i < 150; i++) {
+    for (const project of projects.slice(0, i >= 140 ? 8 : 1)) {
+      telemetry.recordSync(project, `comapeo-core/8.0.${i}`)
+    }
+  }
+  await telemetry.send()
+  const clients = endpoint.requests[0]?.lines[0]?.properties.clients
+  assert(clients)
+  assert.equal(clients.length, 21)
+  assert.equal(clients.filter((c) => c.core_version === 'other').length, 1)
+  assert.equal(clients.at(-1)?.projects_bucket, '6plus')
+  const state = JSON.parse(
+    await fsPromises.readFile(
+      path.join(storageDir, 'telemetry-state.json'),
+      'utf8',
+    ),
+  )
+  assert.equal(state.clients.length, 101)
+})
+
+test('state is written atomically, with only the expected files', async (t) => {
+  const { projects, start, storageDir } = await setup(t, { now: NOV_15 })
+  const telemetry = start()
+  telemetry.recordSync(projects[0], 'comapeo-core/8.1.0')
+  await telemetry.close()
+  assert.deepEqual((await fsPromises.readdir(storageDir)).sort(), [
+    'telemetry-id',
+    'telemetry-state.json',
+  ])
+  const id = (
+    await fsPromises.readFile(path.join(storageDir, 'telemetry-id'), 'utf8')
+  ).trim()
+  assert.match(id, /^[0-9a-f-]{36}$/u)
+
+  const again = start()
+  await again.send()
+  await again.close()
+  const idAfter = (
+    await fsPromises.readFile(path.join(storageDir, 'telemetry-id'), 'utf8')
+  ).trim()
+  assert.equal(idAfter, id, 'the identifier is stable')
+})
+
+test('server.js: TELEMETRY=false creates no files and logs nothing about telemetry', async (t) => {
+  const { files, output } = await runServer(t, { TELEMETRY: 'false' })
+  assert.deepEqual(files, ['core', 'db', 'root-key'])
+  assert(!output.includes('telemetry'))
+})
+
+test('server.js: telemetry is on by default and says so', async (t) => {
+  const { files, output } = await runServer(t, {})
+  assert(files.includes('telemetry-id'))
+  assert(output.includes('Set TELEMETRY=false to turn this off'))
+})
+
+/**
+ * @param {TestContext} t
+ * @param {object} options
+ * @param {number} options.now
+ * @param {() => number} [options.status]
+ * @param {string} [options.endpoint]
+ * @param {number} [options.projectCount]
+ */
+async function setup(t, { now, status, endpoint: url, projectCount = 2 }) {
+  const endpoint = await startEndpoint(t, status)
+  const storageDir = await tempDir(t)
+  const projects = Array.from({ length: projectCount }, randomProjectPublicId)
+  /** @type {string[]} */
+  const debugLogs = []
+  const log = /** @type {any} */ ({
+    debug: (/** @type {unknown[]} */ ...args) =>
+      debugLogs.push(args.map((a) => String(a)).join(' ')),
+    info() {},
+    warn() {},
+    error() {},
+  })
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now })
+  /** @type {Telemetry[]} */
+  const started = []
+  t.after(() => Promise.all(started.map((s) => s.close())))
+  const start = () => {
+    const telemetry = new Telemetry({
+      storageDir,
+      environment: ENVIRONMENT,
+      listProjects: async () => projects.map((projectId) => ({ projectId })),
+      log,
+      endpoint: url ?? endpoint.url,
+    })
+    telemetry.start()
+    started.push(telemetry)
+    return telemetry
+  }
+  return {
+    endpoint,
+    storageDir,
+    debugLogs,
+    start,
+    projects: /** @type {[string, string, ...string[]]} */ (projects),
+  }
+}
+
+/**
+ * @param {TestContext} t
+ * @param {() => number | null} [status] null leaves the request hanging
+ */
+async function startEndpoint(t, status = () => 202) {
+  /** @type {Array<{ headers: http.IncomingHttpHeaders, body: string, lines: Envelope[], status: number | null }>} */
+  const requests = []
+  const received = new EventEmitter()
+  const server = http.createServer(async (req, res) => {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const code = status()
+    requests.push({
+      headers: req.headers,
+      body,
+      lines: body
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line)),
+      status: code,
+    })
+    received.emit('request')
+    if (code !== null) res.writeHead(code).end('{}')
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  const address = server.address()
+  assert(address && typeof address === 'object')
+  return {
+    url: `http://127.0.0.1:${address.port}/v1`,
+    requests,
+    /** @param {number} n */
+    async waitForRequests(n) {
+      while (requests.length < n) await once(received, 'request')
+    },
+  }
+}
+
+/** @param {Telemetry} telemetry */
+async function settle(telemetry) {
+  await nextLoop()
+  await telemetry.idle()
+}
+
+/** @param {{ requests: Array<{ lines: Envelope[] }> }} endpoint */
+function reportMonths(endpoint) {
+  return endpoint.requests.map((r) =>
+    r.lines.map((l) => l.properties.report_month),
+  )
+}
+
+/** @param {Envelope} envelope */
+function assertOnlyKnownFields(envelope) {
+  assert.deepEqual(Object.keys(envelope), [
+    'event_id',
+    'stream',
+    'event_name',
+    'subject_id',
+    'subject_period',
+    'session_id',
+    'timestamp',
+    'schema_version',
+    'context',
+    'properties',
+  ])
+  assert.deepEqual(Object.keys(envelope.context), [
+    'app_id',
+    'app_name',
+    'app_version',
+    'build_version',
+    'platform',
+    'environment',
+    'os',
+    'os_version',
+    'app_locale',
+    'device_locale',
+    'country',
+  ])
+  assert.deepEqual(Object.keys(envelope.properties), [
+    'report_month',
+    'core_version',
+    'node_major',
+    'arch',
+    'distribution',
+    'host',
+    'project_count',
+    'projects_synced_bucket',
+    'clients',
+    'allowed_projects_set',
+    'sync_timeout_set',
+    'server_errors_bucket',
+  ])
+  for (const client of envelope.properties.clients) {
+    assert.deepEqual(Object.keys(client), [
+      'core_version',
+      'app_name',
+      'app_version',
+      'platform',
+      'projects_bucket',
+    ])
+  }
+}
+
+/** @param {string} month */
+function emptyState(month) {
+  return {
+    version: 1,
+    month,
+    projects: [],
+    clients: [],
+    serverErrors: 0,
+    pending: [],
+  }
+}
+
+/** @param {TestContext} t */
+async function tempDir(t) {
+  const dir = await fsPromises.mkdtemp(path.join(os.tmpdir(), 'telemetry-'))
+  t.after(() => fsPromises.rm(dir, { recursive: true, force: true }))
+  return dir
+}
+
+/**
+ * @param {TestContext} t
+ * @param {import('fastify').FastifyInstance} server
+ * @param {string} projectPublicId
+ * @param {string} userAgent
+ */
+async function connectSync(t, server, projectPublicId, userAgent) {
+  if (!server.server.listening) await server.listen()
+  const address = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.server.address()).port}`
+  const ws = new WebSocket(
+    address.replace(/^http/u, 'ws') + '/sync/' + projectPublicId,
+    { headers: { 'User-Agent': userAgent } },
+  )
+  t.after(() => ws.terminate())
+  await once(ws, 'open')
+  return ws
+}
+
+/**
+ * Runs src/server.js until it listens, then stops it.
+ *
+ * @param {TestContext} t
+ * @param {Record<string, string>} env
+ */
+async function runServer(t, env) {
+  const storageDir = await tempDir(t)
+  const child = spawn(
+    process.execPath,
+    [new URL('../src/server.js', import.meta.url).pathname],
+    {
+      cwd: storageDir,
+      env: {
+        PATH: process.env.PATH,
+        SERVER_BEARER_TOKEN: 'test',
+        PORT: '0',
+        STORAGE_DIR: storageDir,
+        ...env,
+      },
+    },
+  )
+  t.after(() => child.kill('SIGKILL'))
+  let output = ''
+  child.stdout.on('data', (chunk) => (output += chunk))
+  child.stderr.on('data', (chunk) => (output += chunk))
+  // core's own Fastify instance logs as core-media
+  const listening = () =>
+    output
+      .split('\n')
+      .some(
+        (line) =>
+          line.includes('Server listening') && !line.includes('core-media'),
+      )
+  while (!listening()) {
+    if (child.exitCode !== null) throw new Error(output)
+    await once(child.stdout, 'data')
+  }
+  // Telemetry loads its state without delaying startup
+  for (let i = 0; i < 50 && env.TELEMETRY !== 'false'; i++) {
+    if (fs.existsSync(path.join(storageDir, 'telemetry-state.json'))) break
+    await delay(20)
+  }
+  child.kill('SIGTERM')
+  await once(child, 'exit')
+  assert(output.includes('Gracefully closed fastify'), output)
+  return { files: (await fsPromises.readdir(storageDir)).sort(), output }
+}

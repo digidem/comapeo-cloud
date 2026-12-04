@@ -36,7 +36,7 @@ const BASE32_STRING_32_BYTES = Type.String({ pattern: BASE32_REGEX_32_BYTES })
 
 const INDEX_HTML_PATH = new URL('./static/index.html', import.meta.url)
 
-const VERSIONS = {
+export const VERSIONS = {
   '@comapeo/cloud': readPackageVersion(
     new URL('../package.json', import.meta.url),
   ),

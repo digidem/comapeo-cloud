@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { Type } from '@sinclair/typebox'
 import envSchema from 'env-schema'
 
@@ -6,6 +7,8 @@ import fsPromises from 'node:fs/promises'
 import path from 'node:path'
 
 import { createServer } from './app.js'
+import { VERSIONS } from './routes.js'
+import { addTelemetry, readEnvironment } from './telemetry.js'
 
 const DEFAULT_STORAGE = path.join(process.cwd(), 'data')
 const CORE_DIR_NAME = 'core'
@@ -39,6 +42,10 @@ const schema = Type.Object({
         'close a sync websocket that has received nothing for this long',
     }),
   ),
+  TELEMETRY: Type.Boolean({
+    description: 'send an anonymous daily report, see docs/telemetry.md',
+    default: true,
+  }),
 })
 
 /** @typedef {import('@sinclair/typebox').Static<typeof schema>} Env */
@@ -49,9 +56,10 @@ const coreStorage = path.join(config.STORAGE_DIR, CORE_DIR_NAME)
 const dbFolder = path.join(config.STORAGE_DIR, DB_DIR_NAME)
 const rootKeyFile = path.join(config.STORAGE_DIR, ROOT_KEY_FILE_NAME)
 
+// Core may be hoisted beside this package when installed from npm
 const migrationsFolder = new URL(
-  '../node_modules/@comapeo/core/drizzle/',
-  import.meta.url,
+  '../drizzle/',
+  import.meta.resolve('@comapeo/core'),
 ).pathname
 const projectMigrationsFolder = path.join(migrationsFolder, 'project')
 const clientMigrationsFolder = path.join(migrationsFolder, 'client')
@@ -96,6 +104,17 @@ const fastify = createServer(
   },
   { logger: true, trustProxy: true },
 )
+if (config.TELEMETRY) {
+  addTelemetry(fastify, {
+    storageDir: config.STORAGE_DIR,
+    environment: readEnvironment(process, {
+      cloudVersion: VERSIONS['@comapeo/cloud'],
+      coreVersion: VERSIONS['@comapeo/core'],
+      allowedProjectsSet: 'ALLOWED_PROJECTS' in config,
+      syncTimeoutSet: 'SYNC_INACTIVITY_TIMEOUT_MS' in config,
+    }),
+  })
+}
 process.on('unhandledRejection', (err) => {
   fastify.log.error({ err }, 'unhandled promise rejection')
 })

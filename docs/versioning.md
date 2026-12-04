@@ -22,6 +22,8 @@ These only change in a major release:
 - **The image.** It is built for `linux/amd64` and `linux/arm64`, runs as user ID 1000, listens on port 8080 by default and starts with no command given.
 - **The npm package.** The Fastify plugin and the `createServer()` function that `@comapeo/cloud` exports, and their options. The package exists mainly for `@comapeo/core`'s tests; the versions of Node.js and Fastify it needs can change in a minor release, and the release notes will say so.
 
+The [telemetry report](./telemetry.md) can gain, lose or change fields in a minor release, and that page always lists them. The `TELEMETRY` variable is covered like the others, so `TELEMETRY=false` keeps turning it off.
+
 Everything else can change in any release. That includes the versions of Node.js and the operating system in the image, the other files in the image, the format and content of log lines, the page served at `/`, and the layout of files inside the data directory.
 
 ## Supported client versions
