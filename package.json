@@ -72,7 +72,7 @@
     "@mapeo/default-config": "^6.0.0",
     "@sinclair/typebox": "^0.33.17",
     "ajv": "^8.17.1",
-    "env-schema": "^6.0.0",
+    "env-schema": "^8.0.2",
     "fastify": "^5.12.8",
     "fastify-plugin": "^5.1.0",
     "fastify-v4": "npm:fastify@^4.29.1",
