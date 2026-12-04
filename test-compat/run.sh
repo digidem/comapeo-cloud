@@ -19,9 +19,14 @@ if [ "${1:-}" = --latest ]; then clients+=$'\n{"core":"latest"}'; fi
 docker run --detach --name "$server" --publish 127.0.0.1::8080 \
   --env SERVER_BEARER_TOKEN=ignored --env 'SERVER_NAME=test server' \
   --env ALLOWED_PROJECTS=100 "$SERVER_IMAGE" >/dev/null
-url="http://$(docker port "$server" 8080/tcp | head -1)/"
-curl --silent --fail --retry 60 --retry-delay 1 --retry-all-errors \
-  --output /dev/null "${url}healthcheck"
+if ! port=$(docker port "$server" 8080/tcp | head -1) ||
+  ! curl --silent --fail --retry 60 --retry-delay 1 --retry-all-errors \
+    --output /dev/null "http://$port/healthcheck"; then
+  docker logs "$server" 2>&1
+  echo "::error::The server did not become healthy"
+  exit 1
+fi
+url="http://$port/"
 
 failed=()
 i=0
