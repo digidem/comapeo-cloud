@@ -46,7 +46,7 @@ jobs:
           npm install @comapeo/core@latest --ignore-scripts
           npm run build:schemas
           npm run format
-          version=$(node -p 'require("@comapeo/core/package.json").version')
+          version=$(jq -r .version node_modules/@comapeo/core/package.json)
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Open the pull request
