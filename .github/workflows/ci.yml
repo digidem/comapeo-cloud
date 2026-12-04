@@ -180,7 +180,6 @@ jobs:
       # here, so it would keep these apps forever. fly-cleanup.yml parses the
       # run id out of these names.
       FLY_APP_PREFIX: comapeo-cloud-ci-${{ github.run_id }}-${{ github.run_attempt }}-
-      REMOTE_SERVER_IMAGE: ghcr.io/digidem/comapeo-cloud-ci@${{ needs.image.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -196,6 +195,8 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           REMOTE_TEST_SERVER: true
+          # Core deploys this to Fly: the image the docker job tested, by digest
+          REMOTE_SERVER_IMAGE: ${{ env.CANDIDATE_REPO }}@${{ needs.image.outputs.digest }}
           DEBUG: mapeo:*
         run: |
           mkdir -p "$RUNNER_TEMP/server-test-logs"
