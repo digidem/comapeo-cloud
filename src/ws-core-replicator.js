@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises'
 
 /**
  * @param {import('ws').WebSocket} ws
- * @param {ReturnType<replicateProject>} replicationStream
+ * @param {ReturnType<typeof replicateProject>} replicationStream
  * @returns {Promise<void>}
  */
 export function wsCoreReplicator(ws, replicationStream) {

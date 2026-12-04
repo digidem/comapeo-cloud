@@ -729,7 +729,7 @@ function expandManyRefs(refs, dataType, { projectPublicId, baseUrl }) {
  *
  * @param {GetMapeoDoc<"observation">} obs
  * @param {MapDocParam} params
- * @returns {Static<observationSchema>}
+ * @returns {Static<typeof observationSchema>}
  */
 function setAttachmentURL(obs, params) {
   return {

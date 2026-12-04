@@ -107,7 +107,7 @@ test('returning tracks with fetchable observations', async (t) => {
 
   // It's possible that the client thinks it's synced but the server hasn't
   // processed everything yet, so we try a few times.
-  const gotTracks = /** @type {Static<Track>[]}*/ (
+  const gotTracks = /** @type {Static<typeof Track>[]}*/ (
     await runWithRetries(3, async () => {
       const response = await server.inject({
         authority: serverUrl.host,
