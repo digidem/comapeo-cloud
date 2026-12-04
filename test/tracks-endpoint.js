@@ -15,8 +15,7 @@ import {
   runWithRetries,
 } from './test-helpers.js'
 
-/** @import {Static} from '@sinclair/typebox' */
-/** @import {Track} from '../src/datatypes/track.js' */
+/** @import {ResponseDocs} from '../src/response-schemas.js' */
 
 test('returns a 401 if no auth is provided', async (t) => {
   const server = createTestServer(t)
@@ -107,7 +106,7 @@ test('returning tracks with fetchable observations', async (t) => {
 
   // It's possible that the client thinks it's synced but the server hasn't
   // processed everything yet, so we try a few times.
-  const gotTracks = /** @type {Static<Track>[]}*/ (
+  const gotTracks = /** @type {ResponseDocs['track'][]}*/ (
     await runWithRetries(3, async () => {
       const response = await server.inject({
         authority: serverUrl.host,

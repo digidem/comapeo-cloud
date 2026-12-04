@@ -18,8 +18,7 @@
     "start": "node src/server.js",
     "build:clean": "rm -rf dist",
     "build:typescript": "tsc --project ./tsconfig.build.json",
-    "build:schemas": "node gen-typebox.js",
-    "build": "npm-run-all --serial build:clean build:typescript build:schemas",
+    "build": "npm-run-all --serial build:clean build:typescript",
     "format": "prettier --write .",
     "lint": "npm-run-all --serial test:eslint test:typescript",
     "test:prettier": "prettier --check .",
@@ -59,7 +58,6 @@
     "npm-run-all2": "^8.0.4",
     "prettier": "^3.3.3",
     "random-access-memory": "^6.2.1",
-    "schema2typebox": "^1.7.8",
     "streamx": "^2.22.1",
     "typescript": "^5.6.3"
   },

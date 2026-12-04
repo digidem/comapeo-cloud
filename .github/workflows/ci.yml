@@ -40,16 +40,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      # src/datatypes is generated from core's schemas, so a core upgrade can
-      # change it, and Dependabot's upgrades don't regenerate it
-      - name: Check that src/datatypes matches core's schemas
-        run: |
-          npm run build:schemas
-          npm run format
-          git diff --exit-code src/datatypes || {
-            echo "::error::src/datatypes is out of date. Run npm run build:schemas and npm run format, and commit the result."
-            exit 1
-          }
       # Core's full server tests run at the core in package-lock.json, so a
       # release waits for the open core upgrade. A new core major only warns,
       # because moving to it can take real work.
