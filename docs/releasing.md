@@ -18,7 +18,7 @@ A release publishes the Docker image to `ghcr.io/digidem/comapeo-cloud` and the 
 5. Squash-merge the pull request. The `publish` job starts and waits for approval.
 6. An approver opens the run's page, chooses "Review deployments" and approves the `release` environment (see [Approval](#approval)). The job then publishes the image tags, then the npm package, then the GitHub release.
 
-After a release that is not a prerelease, a weekly workflow in `@comapeo/core` adds it to core's list of servers to test against (see [compatibility-testing.md](./compatibility-testing.md#the-lists-and-who-keeps-them-current)). Core's release pull requests fail until it is there, so to release core sooner, run `gh workflow run server-images.yml -R digidem/comapeo-core`.
+After publishing, the `notify-core` job tells `@comapeo/core`, which opens a pull request adding a release that is not a prerelease to core's list of servers to test against (see [compatibility-testing.md](./compatibility-testing.md#the-lists-and-who-keeps-them-current)). Core's release pull requests fail until it is merged. If `notify-core` failed, re-run it, or run `gh workflow run server-images.yml -R digidem/comapeo-core`.
 
 To abandon a release before merging, close the pull request. Optic deletes the draft release and the branch.
 
@@ -108,4 +108,5 @@ These live in settings, not in the code, and the workflows fail in unhelpful way
 - npm trusted publishing for `@comapeo/cloud`, which lets the workflow publish without a stored token;
 - the `FLY_API_TOKEN` repository secret, used by `e2e (fly)`;
 - the optic GitHub app, which opens the release pull request;
+- the PR bot GitHub app, installed on `comapeo-core`, which `notify-core` uses to tell core about a release;
 - both container packages being public, so that Fly and self-hosters can pull them.
