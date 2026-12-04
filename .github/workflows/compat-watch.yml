@@ -1,0 +1,193 @@
+# Each night, tests the pairs that no release check covers: core main with
+# this server's main, and the released servers with every client. A failure
+# here blocks nothing; it opens an issue labelled compat-watch, so that whoever
+# releases next knows about it first. See docs/compatibility-testing.md.
+
+name: Compatibility watch
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-watch
+  cancel-in-progress: false
+
+env:
+  WATCH_IMAGE: ghcr.io/digidem/comapeo-cloud-ci:watch-${{ github.sha }}
+
+jobs:
+  image:
+    name: Build main
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # amd64 only: Fly and the runners below are amd64
+      - run: docker build --provenance=false --sbom=false --tag "$WATCH_IMAGE" .
+      - id: push
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$WATCH_IMAGE"
+          digest=$(docker buildx imagetools inspect "$WATCH_IMAGE" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  core-docker:
+    name: Core main with server main (docker)
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: cloud
+          persist-credentials: false
+      - uses: ./cloud/.github/actions/core-e2e
+        with:
+          ref: main
+      - name: Run core's server tests
+        working-directory: core
+        env:
+          LOCAL_SERVER_IMAGE: ${{ env.WATCH_IMAGE }}
+        run: node --test --test-force-exit test-e2e/server.js
+
+  # As e2e (fly) in ci.yml, with core main
+  core-fly:
+    name: Core main with server main (Fly)
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # fly-cleanup.yml parses the run id out of these names
+      FLY_APP_PREFIX: comapeo-cloud-ci-${{ github.run_id }}-${{ github.run_attempt }}-
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: cloud
+          persist-credentials: false
+      - uses: ./cloud/.github/actions/core-e2e
+        with:
+          ref: main
+      - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master
+      - name: Run core's server tests
+        working-directory: core
+        timeout-minutes: 25
+        shell: bash
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          REMOTE_TEST_SERVER: true
+          # Core deploys this to Fly: the image built from main, by digest
+          REMOTE_SERVER_IMAGE: ghcr.io/digidem/comapeo-cloud-ci@${{ needs.image.outputs.digest }}
+          DEBUG: mapeo:*
+        run: |
+          mkdir -p "$RUNNER_TEMP/server-test-logs"
+          node --test --test-force-exit ./test-e2e/server.js 2>&1 \
+            | tee "$RUNNER_TEMP/server-test-logs/client.log" \
+            | grep --line-buffered -vE '^\s*# \S+ mapeo:'
+      - name: Save server logs and destroy Fly apps
+        if: always()
+        shell: bash
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/server-test-logs"
+          apps=$(flyctl apps list --org digidem --json \
+            | jq -r --arg p "$FLY_APP_PREFIX" '.[].Name | select(startswith($p))')
+          for app in $apps; do
+            flyctl logs --app "$app" --no-tail > "$RUNNER_TEMP/server-test-logs/$app.log" || true
+            flyctl apps destroy "$app" -y || true
+          done
+      - name: Upload logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: server-test-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/server-test-logs
+          if-no-files-found: ignore
+
+  # Server main and each released server, with every client and the latest
+  # core on npm. The released servers cover an app that ships a core that was
+  # not the newest when those servers were released.
+  clients:
+    name: Clients with ${{ matrix.server }}
+    needs: [image, server-list]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        server: ${{ fromJSON(needs.server-list.outputs.servers) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Run the client compatibility test
+        env:
+          SERVER_IMAGE: ${{ matrix.server == 'main' && env.WATCH_IMAGE || format('ghcr.io/digidem/comapeo-cloud:{0}', matrix.server) }}
+        run: test-compat/run.sh --latest
+
+  # The released servers that core tests against, from core's list
+  server-list:
+    name: Read the released servers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      servers: ${{ steps.read.outputs.servers }}
+    steps:
+      - id: read
+        run: |
+          url=https://raw.githubusercontent.com/digidem/comapeo-core/main/test-e2e/server-images.json
+          # Fails rather than testing main only, so that the watch can't
+          # quietly stop testing the released servers
+          released=$(curl --fail --silent --show-error --retry 3 "$url")
+          echo "servers=$(jq -c '["main"] + .' <<<"$released")" >> "$GITHUB_OUTPUT"
+
+  report:
+    name: Report
+    needs: [image, core-docker, core-fly, server-list, clients]
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # Who works out which side broke, and fixes it or hands it on
+          ASSIGNEES: gmaclennan,RangerMauve
+        run: |
+          gh label create compat-watch --color FBCA04 \
+            --description 'Opened by the nightly compatibility watch' 2>/dev/null || true
+          issue=$(gh issue list --label compat-watch --state open --json number --jq '.[0].number // empty')
+          if [ "$FAILED" = true ]; then
+            if [ -n "$issue" ]; then
+              gh issue comment "$issue" --body "Still failing: $RUN_URL"
+            else
+              gh issue create --label compat-watch --assignee "$ASSIGNEES" \
+                --title "Compatibility watch is failing" \
+                --body "The nightly compatibility watch failed: $RUN_URL
+
+          It tests core main with this server's main, and every client with this server's main and each released server. Nothing is blocked yet, but the side that releases next will fail its own checks, so work out which side changed and fix it there. See docs/compatibility-testing.md. This issue closes itself when the watch passes again."
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue close "$issue" --comment "Passing again: $RUN_URL"
+          fi
