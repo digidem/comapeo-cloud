@@ -16,6 +16,9 @@ updates:
       # Fastify 4 for core's internal server; see src/comapeo-plugin.js
       - dependency-name: 'fastify-v4'
         update-types: ['version-update:semver-major']
+      # Version 6 needs typebox 1.x in place of @sinclair/typebox; see #139
+      - dependency-name: '@fastify/type-provider-typebox'
+        update-types: ['version-update:semver-major']
     groups:
       dependencies:
         dependency-type: production
@@ -25,6 +28,10 @@ updates:
       dev-dependencies:
         dependency-type: development
         update-types: [minor, patch]
+      # eslint and @eslint/js majors are released together
+      eslint:
+        patterns: ['eslint', '@eslint/*']
+        update-types: [major]
 
   - package-ecosystem: docker
     directory: /
