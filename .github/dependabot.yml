@@ -19,6 +19,9 @@ updates:
       # Version 6 needs typebox 1.x in place of @sinclair/typebox; see #139
       - dependency-name: '@fastify/type-provider-typebox'
         update-types: ['version-update:semver-major']
+      # 7.0 drops JSDoc @type on function declarations from the emitted .d.ts
+      - dependency-name: 'typescript'
+        versions: ['>=7']
     groups:
       dependencies:
         dependency-type: production
