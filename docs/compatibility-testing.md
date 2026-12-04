@@ -35,24 +35,25 @@ Docker is the gate: the long lists of versions run there, on every pull request,
 
 ### In this repository (promise 2)
 
-| Check                          | Server                            | Client                                                              | Mode   | When                                    | Blocks                   |
-| ------------------------------ | --------------------------------- | ------------------------------------------------------------------- | ------ | --------------------------------------- | ------------------------ |
-| Client compatibility           | Candidate image, amd64 and arm64  | Every client in `test-compat/clients`: the core in a supported app  | Docker | Every pull request, pushes to `main`    | Merge                    |
-| Latest core                    | Candidate image                   | The newest `@comapeo/core` on npm, as one more client               | Docker | Release pull requests                   | Release                  |
-| `e2e (docker)`                 | Image built from the pull request | Core's own server tests, at the core version in `package-lock.json` | Docker | Every pull request, pushes to `main`    | Merge                    |
-| `e2e (fly)`                    | Candidate image, by digest        | The same                                                            | Fly    | Release pull requests, pushes to `main` | Release                  |
-| Every app release has a client |                                   |                                                                     |        | Every pull request                      | Release; warns otherwise |
+| Check                          | Server                            | Client                                                              | Mode   | When                                    | Blocks                                                |
+| ------------------------------ | --------------------------------- | ------------------------------------------------------------------- | ------ | --------------------------------------- | ----------------------------------------------------- |
+| Client compatibility           | Candidate image, amd64 and arm64  | Every client in `test-compat/clients`: the core in a supported app  | Docker | Every pull request, pushes to `main`    | Merge                                                 |
+| Latest core                    | Candidate image                   | The newest `@comapeo/core` on npm, as one more client               | Docker | Release pull requests                   | Release                                               |
+| `e2e (docker)`                 | Image built from the pull request | Core's own server tests, at the core version in `package-lock.json` | Docker | Every pull request, pushes to `main`    | Merge                                                 |
+| `e2e (fly)`                    | Candidate image, by digest        | The same                                                            | Fly    | Release pull requests, pushes to `main` | Release                                               |
+| Every app release has a client |                                   |                                                                     |        | Every pull request                      | Release; warns otherwise                              |
+| Server is on the latest core   |                                   |                                                                     |        | Every pull request                      | Release, within a core major version; warns otherwise |
 
 The client compatibility test is small on purpose: two devices on the same old core add the server, disconnect from each other, and exchange an observation and a photo. It has to run on every core since 5.2.1, so it uses only what all of them can do. Core's own server tests are much fuller, but only exist for the current core.
 
 ### In `@comapeo/core` (promise 1)
 
-| Check                     | Server                                        | Client           | Mode       | When                                 | Blocks                   |
-| ------------------------- | --------------------------------------------- | ---------------- | ---------- | ------------------------------------ | ------------------------ |
-| Unit and end-to-end tests | The `@comapeo/cloud` development dependency   | The pull request | In-process | Every pull request                   | Merge                    |
-| Released server images    | Each version in `test-e2e/server-images.json` | The pull request | Docker     | Every pull request, pushes to `main` | Merge                    |
-| Server on Fly             | The newest version in that file               | The pull request | Fly        | Every pull request, pushes to `main` | Merge                    |
-| Image list is up to date  |                                               |                  |            | Every pull request                   | Release; warns otherwise |
+| Check                             | Server                                        | Client           | Mode       | When                                 | Blocks                   |
+| --------------------------------- | --------------------------------------------- | ---------------- | ---------- | ------------------------------------ | ------------------------ |
+| Unit and end-to-end tests         | The `@comapeo/cloud` development dependency   | The pull request | In-process | Every pull request                   | Merge                    |
+| Released server images            | Each version in `test-e2e/server-images.json` | The pull request | Docker     | Every pull request, pushes to `main` | Merge                    |
+| Server on Fly                     | The newest version in that file               | The pull request | Fly        | Every pull request, pushes to `main` | Merge                    |
+| `Server image list is up to date` |                                               |                  |            | Every pull request                   | Release; warns otherwise |
 
 Fly runs on every core pull request because core is where the sync code lives. Here it runs only on release pull requests and `main`, because most changes here do not touch sync, and pull requests from Dependabot and forks cannot use the Fly token.
 
@@ -68,11 +69,11 @@ It is not a required check. When it fails it opens an issue labelled `compat-wat
 
 ## The lists, and who keeps them current
 
-| List                                 | What is in it                                                                   | Kept current by                                                                                                     | Backstop                                                  |
-| ------------------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `test-compat/clients/` (here)        | A client for each core version shipped in a supported mobile or Desktop release | Someone runs `node test-compat/add-client.js <app> <tag>` when the nightly watch reports a release without a client | Release pull requests fail while a release is missing     |
-| Core in `package-lock.json` (here)   | The core the server is built on, and the version core's tests are taken from    | A pull request opened by `bump-core.yml` when core publishes, or by Dependabot if that is missed                    | Release pull requests also test the newest core on npm    |
-| `test-e2e/server-images.json` (core) | Server versions that may be deployed                                            | A weekly workflow regenerates it from the server's releases and opens a pull request                                | Core's release pull requests fail while it is out of date |
+| List                                 | What is in it                                                                   | Kept current by                                                                                                     | Backstop                                                                       |
+| ------------------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `test-compat/clients/` (here)        | A client for each core version shipped in a supported mobile or Desktop release | Someone runs `node test-compat/add-client.js <app> <tag>` when the nightly watch reports a release without a client | Release pull requests fail while a release is missing                          |
+| Core in `package-lock.json` (here)   | The core the server is built on, and the version core's tests are taken from    | A pull request opened by `bump-core.yml` when core publishes, or by Dependabot if that is missed                    | Release pull requests fail while a newer core in the same major version is out |
+| `test-e2e/server-images.json` (core) | Server versions that may be deployed                                            | A weekly workflow regenerates it from the server's releases and opens a pull request                                | Core's release pull requests fail while it is out of date                      |
 
 The table of supported client versions in [versioning.md](./versioning.md#supported-client-versions) is checked against `test-compat/clients/` by `npm test`, so the versions we promise and the versions we test cannot drift apart.
 

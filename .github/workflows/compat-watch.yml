@@ -153,10 +153,9 @@ jobs:
       - id: read
         run: |
           url=https://raw.githubusercontent.com/digidem/comapeo-core/main/test-e2e/server-images.json
-          if ! released=$(curl --fail --silent --show-error "$url"); then
-            echo "::warning::Could not read $url, so only main is tested"
-            released='[]'
-          fi
+          # Fails rather than testing main only, so that the watch can't
+          # quietly stop testing the released servers
+          released=$(curl --fail --silent --show-error --retry 3 "$url")
           echo "servers=$(jq -c '["main"] + .' <<<"$released")" >> "$GITHUB_OUTPUT"
 
   check-clients:
