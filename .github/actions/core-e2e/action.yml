@@ -22,8 +22,9 @@ runs:
         if [ -n "$REF" ]; then
           ref=$REF
         else
-          version=$(npm ls @comapeo/core --package-lock-only --json \
-            | jq -r '.dependencies["@comapeo/core"].version // empty')
+          # npm ls exits 1 on unrelated tree problems but still prints the version
+          tree=$(npm ls @comapeo/core --package-lock-only --json || true)
+          version=$(jq -r '.dependencies["@comapeo/core"].version // empty' <<<"$tree")
           if [ -z "$version" ]; then
             echo "::error::Could not read the @comapeo/core version from package-lock.json"
             exit 1
