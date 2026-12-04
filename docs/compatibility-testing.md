@@ -16,8 +16,8 @@ Each repository tests its own changes against what the other side has already re
 Three things keep that true:
 
 - The versions tested against are in files in the repository, so a test run can be repeated, and a release on the other side cannot turn an unrelated pull request red.
-- Those files are updated by automated pull requests, not from memory.
-- A release pull request fails if a list is out of date. That is the one place that looks up what exists right now, because a release is when it matters.
+- Where the other side's releases can be read automatically, those files are updated by automated pull requests, not from memory. The list of app clients is the exception: it is checked by hand when the server is released.
+- A release pull request fails if an automated list is out of date. That is the one place that looks up what exists right now, because a release is when it matters.
 
 There is one gap in the rule. An app can ship a core that was not the newest when it was published: mobile v14.0 shipped core 7.5.2 when 7.7.0 was already out. A server released in between was tested against the newest core, not that one. The nightly watch covers this by running every client against the released servers too.
 
@@ -35,14 +35,13 @@ Docker is the gate: the long lists of versions run there, on every pull request,
 
 ### In this repository (promise 2)
 
-| Check                          | Server                            | Client                                                              | Mode   | When                                    | Blocks                                                |
-| ------------------------------ | --------------------------------- | ------------------------------------------------------------------- | ------ | --------------------------------------- | ----------------------------------------------------- |
-| Client compatibility           | Candidate image, amd64 and arm64  | Every client in `test-compat/clients`: the core in a supported app  | Docker | Every pull request, pushes to `main`    | Merge                                                 |
-| Latest core                    | Candidate image                   | The newest `@comapeo/core` on npm, as one more client               | Docker | Release pull requests                   | Release                                               |
-| `e2e (docker)`                 | Image built from the pull request | Core's own server tests, at the core version in `package-lock.json` | Docker | Every pull request, pushes to `main`    | Merge                                                 |
-| `e2e (fly)`                    | Candidate image, by digest        | The same                                                            | Fly    | Release pull requests, pushes to `main` | Release                                               |
-| Every app release has a client |                                   |                                                                     |        | Every pull request                      | Release; warns otherwise                              |
-| Server is on the latest core   |                                   |                                                                     |        | Every pull request                      | Release, within a core major version; warns otherwise |
+| Check                        | Server                            | Client                                                                  | Mode   | When                                    | Blocks                                                |
+| ---------------------------- | --------------------------------- | ----------------------------------------------------------------------- | ------ | --------------------------------------- | ----------------------------------------------------- |
+| Client compatibility         | Candidate image, amd64 and arm64  | Every client in `test-compat/clients.json`: the core in a supported app | Docker | Every pull request, pushes to `main`    | Merge                                                 |
+| Latest core                  | Candidate image                   | The newest `@comapeo/core` on npm, as one more client                   | Docker | Release pull requests                   | Release                                               |
+| `e2e (docker)`               | Image built from the pull request | Core's own server tests, at the core version in `package-lock.json`     | Docker | Every pull request, pushes to `main`    | Merge                                                 |
+| `e2e (fly)`                  | Candidate image, by digest        | The same                                                                | Fly    | Release pull requests, pushes to `main` | Release                                               |
+| Server is on the latest core |                                   |                                                                         |        | Every pull request                      | Release, within a core major version; warns otherwise |
 
 The client compatibility test is small on purpose: two devices on the same old core add the server, disconnect from each other, and exchange an observation and a photo. It has to run on every core since 5.2.1, so it uses only what all of them can do. Core's own server tests are much fuller, but only exist for the current core.
 
@@ -62,24 +61,23 @@ Fly runs on every core pull request because core is where the sync code lives. H
 `compat-watch.yml` in this repository runs every night with an image built from `main`:
 
 - core's server tests from core `main`, in docker and on Fly;
-- every client, and the newest core on npm, against `main` and against each server in core's `test-e2e/server-images.json`, which covers the gap in the rule;
-- the check that every app release has a client.
+- every client, and the newest core on npm, against `main` and against each server in core's `test-e2e/server-images.json`, which covers the gap in the rule.
 
 It is not a required check. When it fails it opens an issue labelled `compat-watch`, or comments on the one already open, and closes it when a later run passes. See [Upcoming compatibility](#upcoming-compatibility) for what a failure means.
 
 ## The lists, and who keeps them current
 
-| List                                 | What is in it                                                                   | Kept current by                                                                                                     | Backstop                                                                       |
-| ------------------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `test-compat/clients/` (here)        | A client for each core version shipped in a supported mobile or Desktop release | Someone runs `node test-compat/add-client.js <app> <tag>` when the nightly watch reports a release without a client | Release pull requests fail while a release is missing                          |
-| Core in `package-lock.json` (here)   | The core the server is built on, and the version core's tests are taken from    | A pull request opened by `bump-core.yml` when core publishes, or by Dependabot if that is missed                    | Release pull requests fail while a newer core in the same major version is out |
-| `test-e2e/server-images.json` (core) | Server versions that may be deployed                                            | A weekly workflow regenerates it from the server's releases and opens a pull request                                | Core's release pull requests fail while it is out of date                      |
+| List                                 | What is in it                                                                   | Kept current by                                                                                  | Backstop                                                                       |
+| ------------------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `test-compat/clients.json` (here)    | A client for each core version shipped in a supported mobile or Desktop release | Whoever releases the server, from the checklist in [releasing.md](./releasing.md)                | None: a missing client is noticed at the next server release                   |
+| Core in `package-lock.json` (here)   | The core the server is built on, and the version core's tests are taken from    | A pull request opened by `bump-core.yml` when core publishes, or by Dependabot if that is missed | Release pull requests fail while a newer core in the same major version is out |
+| `test-e2e/server-images.json` (core) | Server versions that may be deployed                                            | A weekly workflow regenerates it from the server's releases and opens a pull request             | Core's release pull requests fail while it is out of date                      |
 
-The table of supported client versions in [versioning.md](./versioning.md#supported-client-versions) is checked against `test-compat/clients/` by `npm test`, so the versions we promise and the versions we test cannot drift apart.
+The table of supported client versions in [versioning.md](./versioning.md#supported-client-versions) is checked against `test-compat/clients.json` by `npm test`, so the versions we promise and the versions we test cannot drift apart.
 
 ## Which versions are in the lists
 
-**Clients.** Every core version that shipped in a CoMapeo Mobile release since v8.3 or a Desktop release since v3.0, as [versioning.md](./versioning.md#supported-client-versions) promises. A release that shipped a core already in the list, but with different versions of the packages that carry the sync protocol, gets its own client too; Desktop v3.0 is one. A client is removed only when support for it is dropped, which the policy allows only in a major server release after a deprecation. We have no figures for which app versions are in use, so the list follows the policy rather than a guess.
+**Clients.** Every core version that shipped in a CoMapeo Mobile release since v8.3 or a Desktop release since v3.0, as [versioning.md](./versioning.md#supported-client-versions) promises. A release that shipped a core already in the list, but overrode one of the packages that carry the sync protocol, gets its own entry too: mobile v13.1 pins `@hyperswarm/secret-stream`, so it and Desktop v3.0 are separate entries for core 7.4.0. A client is removed only when support for it is dropped, which the policy allows only in a major server release after a deprecation. We have no figures for which app versions are in use, so the list follows the policy rather than a guess.
 
 **Servers.** From the oldest supported version, 0.4.0, the newest patch release of each minor version. Prereleases are left out: they exist to try the release workflow, not to run servers people use. A pending release is better covered by the nightly run of both `main` branches, which also has the commits made since the last prerelease.
 
@@ -107,6 +105,7 @@ A core release that no app has shipped yet counts as released from the day it is
 ## Not covered
 
 - **Real devices.** Clients run on Node on a CI runner, not in the app, with one substitution (`better-sqlite3` 13 for 11) and without the patches the apps apply to their dependencies.
+- **Exact dependency versions.** A client is a version of core plus the few overrides its app set. Its other dependencies are the newest that core's version ranges allow today, not what the app locked. Today that changes `@hyperswarm/secret-stream`, `protomux` and `ws` by minor or patch versions in older clients; `hypercore`, `corestore` and `@comapeo/schema` match what shipped.
 - **Old clients on Fly.** Only the current core is tested on Fly.
 - **Mixed pairs.** Both devices in a test run the same core. An old and a new app syncing through one server is not tested.
 - **Upgrading a server in place.** No test starts an old server, fills its data directory, and then starts the new one on the same data.
