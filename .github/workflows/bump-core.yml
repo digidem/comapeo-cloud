@@ -1,0 +1,78 @@
+name: Upgrade core
+
+# Opens a pull request upgrading @comapeo/core when core publishes a release.
+# Core's release workflow sends the first-party-release event. Dependabot, with
+# no cooldown for core, is the fallback if an event is missed.
+#
+# The pull request is opened by the PR bot app: one opened with GITHUB_TOKEN
+# would not run CI.
+on:
+  repository_dispatch:
+    types: [first-party-release]
+  workflow_dispatch:
+
+concurrency:
+  group: bump-core
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    if: github.event_name == 'workflow_dispatch' || github.event.client_payload.package == '@comapeo/core'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app-token
+        with:
+          client-id: ${{ vars.PR_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.PR_BOT_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # src/datatypes is generated from core's schemas, so it is rebuilt here
+      - name: Upgrade core and rebuild the datatypes
+        id: bump
+        run: |
+          npm ci --ignore-scripts
+          npm install @comapeo/core@latest --ignore-scripts
+          npm run build:schemas
+          npm run format
+          version=$(node -p 'require("@comapeo/core/package.json").version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          BOT_USER_ID: ${{ vars.PR_BOT_USER_ID }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "@comapeo/core $VERSION is already in package-lock.json"
+            exit 0
+          fi
+          branch="deps/comapeo-core-$VERSION"
+          if [ -n "$(git ls-remote --heads origin "$branch")" ]; then
+            echo "$branch already exists"
+            exit 0
+          fi
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${BOT_USER_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add -A
+          git commit -m "fix: upgrade @comapeo/core to $VERSION"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "fix: upgrade @comapeo/core to $VERSION" \
+            --body "Opened automatically after core published $VERSION. See the [release notes](https://github.com/digidem/comapeo-core/releases/tag/v$VERSION).
+
+          The title becomes the release note here: change \`fix:\` to \`feat:\` if the upgrade adds something users will notice, and check \`docs/versioning.md\` before merging a new major version."
