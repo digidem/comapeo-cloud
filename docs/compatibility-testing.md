@@ -21,11 +21,11 @@ An additional nightly watch covers any gaps e.g. when an app is published with a
 
 ## How the server is run
 
-| Mode       | What it is                                                          | Good for                                                     | Weakness                                                             |
-| ---------- | ------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
-| In-process | The server's npm package inside the test process                    | Tests that need to reach inside the server; fast feedback    | Not the image people deploy                                          |
-| Docker     | The image, run on the continuous integration (CI) runner, over http | The real image, any version, no secrets, about a minute each | No encryption in transit, no proxy, no real network                  |
-| Fly        | The image deployed to Fly.io, over https and websockets             | Timing, proxies, dropped and half-open connections           | Slower (about 4 minutes), sometime flakey |
+| Mode       | What it is                                                          | Good for                                                     | Weakness                                            |
+| ---------- | ------------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------- |
+| In-process | The server's npm package inside the test process                    | Tests that need to reach inside the server; fast feedback    | Not the image people deploy                         |
+| Docker     | The image, run on the continuous integration (CI) runner, over http | The real image, any version, no secrets, about a minute each | No encryption in transit, no proxy, no real network |
+| Fly        | The image deployed to Fly.io, over https and websockets             | Timing, proxies, dropped and half-open connections           | Slower (about 4 minutes), sometime flakey           |
 
 PRs are gated on the docker tests. Fly is the sample: one pair of versions, the newest on each side, run often. A timing bug that shows up one run in twenty is found by repeating the run rather than by testing more versions, so Fly runs on every merge to `main` and every night as well as before a release. When a Fly run fails, read the log before re-running it. A failure to create or deploy the Fly app is Fly's; a failed test is real until shown otherwise, even if the re-run passes.
 
