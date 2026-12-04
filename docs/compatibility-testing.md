@@ -15,7 +15,7 @@ Each repository tests its own changes against what the other side has already re
 
 Three things keep that true:
 
-- The versions tested against are in files in the repository, so a test run can be repeated, and a release on the other side cannot turn an unrelated pull request red.
+- The versions tested against are in files in the repository, so a test run can be repeated, and a release on the other side cannot turn an unrelated pull request red. The client test is the exception, in part: a client's core and `@hyperswarm/secret-stream` are fixed, but its other dependencies are installed fresh, so a new release of one of them can break a client with no change here (see [Not covered](#not-covered)).
 - Where the other side's releases can be read automatically, those files are updated by automated pull requests, not from memory. The list of app clients is the exception: it is checked by hand when the server is released.
 - A release pull request fails if an automated list is out of date. That is the one place that looks up what exists right now, because a release is when it matters.
 
