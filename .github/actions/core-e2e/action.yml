@@ -4,26 +4,33 @@ description: >-
   package, packed from ./cloud, in place of its @comapeo/cloud dependency.
 
 inputs:
-  core-main:
-    description: Test against core main instead of its latest release
-    default: 'false'
+  ref:
+    description: >-
+      Core ref to test against, in place of the core version in this repo's
+      package-lock.json
+    default: ''
 
 runs:
   using: composite
   steps:
-    # Core's latest release, so an unrelated change in core main can't fail PRs.
-    # releases/latest skips prereleases such as the v9 alphas.
     - id: core-ref
+      working-directory: cloud
       shell: bash
       env:
-        GH_TOKEN: ${{ github.token }}
-        CORE_MAIN: ${{ inputs.core-main }}
+        REF: ${{ inputs.ref }}
       run: |
-        if [ "$CORE_MAIN" = true ]; then
-          ref=main
+        if [ -n "$REF" ]; then
+          ref=$REF
         else
-          ref=$(gh api repos/digidem/comapeo-core/releases/latest --jq .tag_name)
+          version=$(npm ls @comapeo/core --package-lock-only --json \
+            | jq -r '.dependencies["@comapeo/core"].version // empty')
+          if [ -z "$version" ]; then
+            echo "::error::Could not read the @comapeo/core version from package-lock.json"
+            exit 1
+          fi
+          ref=v$version
         fi
+        echo "Testing against core $ref"
         echo "ref=$ref" >> "$GITHUB_OUTPUT"
     - uses: actions/checkout@v7
       with:
@@ -31,6 +38,16 @@ runs:
         ref: ${{ steps.core-ref.outputs.ref }}
         path: core
         persist-credentials: false
+    # Without docker mode (core 8.0.1 on), core's tests ignore the image and pass in-process
+    - name: Check that core's tests can run against an image
+      shell: bash
+      env:
+        REF: ${{ steps.core-ref.outputs.ref }}
+      run: |
+        if ! grep -q LOCAL_SERVER_IMAGE core/test-e2e/server-utils.js 2>/dev/null; then
+          echo "::error::Core $REF's server tests can't run against an image. Upgrade @comapeo/core to 8.0.1 or later."
+          exit 1
+        fi
     - uses: actions/setup-node@v7
       with:
         node-version-file: core/.nvmrc
