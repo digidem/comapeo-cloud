@@ -45,7 +45,7 @@ docker build --tag comapeo-cloud:ci .
 .github/scripts/smoke-test-image.sh comapeo-cloud:ci
 ```
 
-The script starts the container with a named volume at `/usr/src/app/data`, checks `/healthcheck` and `/info`, restarts it and checks that the device ID is unchanged (which shows the data directory is writable), then stops it and checks that the server shut down gracefully. It uses port 18080; set `SMOKE_TEST_PORT` to change that. It needs `curl` and `jq`.
+The script starts the container with a named volume at `/usr/src/app/data`, checks `/healthcheck`, and that `/info` reports the version in `package.json`, restarts it and checks that the device ID is unchanged (which shows the data directory is writable), then stops it and checks that the server shut down gracefully. It uses port 18080; set `SMOKE_TEST_PORT` to change that. It needs `curl` and `jq`.
 
 ### `@comapeo/core`'s end-to-end tests
 

@@ -51,7 +51,7 @@ The list changes in two ways.
 
 In the other direction, new releases of `@comapeo/core`, and the apps built on it, are expected to sync with every server from 0.4.0 onwards. That is a promise made by core rather than by this server: core tests each release against the newest patch of each server minor version since 0.4.0. [compatibility-testing.md](./compatibility-testing.md) describes both sets of tests.
 
-`GET /info` reports the server's version and its `@comapeo/core` version, so that a mismatch can be diagnosed without access to the server. The supported versions are also summarised in the [README](../README.md#compatibility-with-comapeo-apps); a change to them updates both, together with `test-compat/clients.json`.
+`GET /info` reports the server's version and its `@comapeo/core` version, so that a mismatch can be diagnosed without access to the server. The [README](../README.md#compatibility-with-comapeo-apps) names the oldest supported app versions, and is updated with this table when they change.
 
 ## Deprecations
 
