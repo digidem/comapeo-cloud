@@ -4,15 +4,20 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # Let new releases age a week before proposing them
+    # Let new releases age a week before proposing them, except core: its
+    # releases are first-party, and this is the fallback for bump-core.yml
     cooldown:
       default-days: 7
+      exclude: ['@comapeo/core']
     ignore:
       # Tracks the Node major we run on; bump it with .nvmrc and the Dockerfile
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
       # Fastify 4 for core's internal server; see src/comapeo-plugin.js
       - dependency-name: 'fastify-v4'
+        update-types: ['version-update:semver-major']
+      # Version 6 needs typebox 1.x in place of @sinclair/typebox; see #139
+      - dependency-name: '@fastify/type-provider-typebox'
         update-types: ['version-update:semver-major']
     groups:
       dependencies:
@@ -23,6 +28,10 @@ updates:
       dev-dependencies:
         dependency-type: development
         update-types: [minor, patch]
+      # eslint and @eslint/js majors are released together
+      eslint:
+        patterns: ['eslint', '@eslint/*']
+        update-types: [major]
 
   - package-ecosystem: docker
     directory: /
