@@ -20,6 +20,8 @@ env:
   # the event name, so a manual run can't overwrite a release PR's image.
   CANDIDATE_TAG: ${{ github.event.pull_request && format('pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || format('{0}-{1}', github.event_name, github.sha) }}
   # Fork and Dependabot PRs get a read-only token, so they only build and test
+  # Release PRs are opened by the release workflow
+  RELEASE_PR: ${{ startsWith(github.head_ref, 'release/') && github.event.pull_request.user.login == 'optic-release-automation[bot]' }}
   PUSH_CANDIDATE: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
 
 # Job names are required checks in the branch ruleset; renaming one blocks
@@ -38,6 +40,20 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # Core's full server tests run at the core in package-lock.json, so a
+      # release waits for the open core upgrade. A new core major only warns,
+      # because moving to it can take real work.
+      - name: Check that the server is built on the latest core
+        env:
+          LEVEL: ${{ env.RELEASE_PR == 'true' && 'error' || 'warning' }}
+        run: |
+          tree=$(npm ls @comapeo/core --package-lock-only --json || true)
+          built=$(jq -r '.dependencies["@comapeo/core"].version' <<<"$tree")
+          latest=$(npm view @comapeo/core version)
+          [ "$built" = "$latest" ] && exit 0
+          [ "${built%%.*}" = "${latest%%.*}" ] || LEVEL=warning
+          echo "::$LEVEL::The server is built on @comapeo/core $built, but $latest is out. Merge the pull request that upgrades core first."
+          [ "$LEVEL" = warning ]
 
   docker:
     name: docker (${{ matrix.arch }})
@@ -64,6 +80,15 @@ jobs:
       # No attestation manifests here: the image job attests the index instead
       - run: docker build --provenance=false --sbom=false --tag comapeo-cloud:ci .
       - run: .github/scripts/smoke-test-image.sh comapeo-cloud:ci
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # The latest core on npm changes without a commit here, so it is only
+      # tested on release PRs
+      - name: Check that app versions in use can sync through the image
+        env:
+          SERVER_IMAGE: comapeo-cloud:ci
+        run: test-compat/run.sh ${{ env.RELEASE_PR == 'true' && '--latest' || '' }}
       # Pushes the image that was just tested, not a rebuild
       - name: Push candidate
         if: env.PUSH_CANDIDATE == 'true'

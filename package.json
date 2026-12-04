@@ -29,6 +29,7 @@
     "test": "npm-run-all --aggregate-output --print-label --parallel test:*",
     "watch:test:typescript": "tsc --watch --project ./tsconfig.json",
     "watch:test:node": "npm run test:node -- --watch",
+    "compat": "test-compat/run.sh",
     "prepare": "husky || true",
     "prepack": "npm run build"
   },

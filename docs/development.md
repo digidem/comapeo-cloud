@@ -90,6 +90,25 @@ node --test --test-force-exit test-e2e/server.js
 
 Each test creates a Fly app and destroys it afterwards. The digest of a candidate image is in the summary of the CI run that built it.
 
+### Client compatibility test
+
+Some people keep an old version of the app for a long time, so a release of this server has to keep working with those versions. The test in `test-compat/` checks that. It starts the image in docker, then for each client two devices create a project and add the server, disconnect from each other, and must then get an observation and a photo from the other device through the server.
+
+```sh
+docker build --tag comapeo-cloud:dev .
+SERVER_IMAGE=comapeo-cloud:dev npm run compat
+```
+
+Each entry in `test-compat/clients.json` is a version of `@comapeo/core` that a supported CoMapeo Mobile or Desktop release shipped, with `overrides` that pin `@hyperswarm/secret-stream`, which sets up the encrypted connection, to the version the app shipped. An entry also carries any other override the app set on packages that carry the sync protocol (`protomux`, `ws`, `hypercore`, `corestore`, `@comapeo/schema`), and can override a dependency whose newest allowed version breaks that core: 5.2.1 allows any `drizzle-orm` 1.0 beta, and is pinned to the one the app shipped. `run.sh` installs each into a temporary folder and runs `client.js` there. With `--latest` it also runs the latest release of `@comapeo/core` on npm, because that version may not be in an app yet. CI does this on release pull requests only, since that client changes without any change here.
+
+A client is close to what an app runs, not the same:
+
+- Dependencies other than core and the overrides are installed at the newest version that core's ranges allow, not the version the app locked.
+- It runs on the Node version in `.nvmrc`, with `better-sqlite3` 13.0.3, because older versions have no prebuilt binary for it.
+- The patches the apps apply to their dependencies are left out, and Desktop's core runs outside Electron.
+
+When an app release ships a version of core or `@hyperswarm/secret-stream` that is not in the list, add an entry, and a line to the table in [versioning.md](./versioning.md#supported-client-versions). For mobile up to v13, the versions are in `src/backend/package-lock.json` in `comapeo-mobile` at the release tag. From v14 they are in `backend/package-lock.json` in `comapeo-core-react-native`, at the version of `@comapeo/core-react-native` in the app's own `package-lock.json`. For Desktop they are in the app's `package-lock.json`. Copy any `overrides` from the `package.json` next to it. The release checklist in [releasing.md](./releasing.md) is where this is checked. An entry is removed only as the [versioning policy](./versioning.md) allows, in a major release after a deprecation.
+
 ## How CI fits together
 
 Everything is in `.github/workflows/ci.yml`. It runs on every pull request, on pushes to `main` and on manual runs.
@@ -97,7 +116,7 @@ Everything is in `.github/workflows/ci.yml`. It runs on every pull request, on p
 | Job                                | What it does                                                                                                                                                                                       |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test`                             | `npm test` on the Node version in `.nvmrc`.                                                                                                                                                        |
-| `docker (amd64)`, `docker (arm64)` | Builds the image on a native runner for each architecture, runs the smoke test, then pushes that image to `ghcr.io/digidem/comapeo-cloud-ci`.                                                      |
+| `docker (amd64)`, `docker (arm64)` | Builds the image on a native runner for each architecture, runs the smoke test and the client compatibility test against it, then pushes that image to `ghcr.io/digidem/comapeo-cloud-ci`.         |
 | `image`                            | Joins the two into one multi-architecture candidate image and attests its digest, which records that this workflow built it.                                                                       |
 | `e2e (docker)`                     | Builds the image, then runs `@comapeo/core`'s `test-e2e/server.js` against it with docker on the runner. It needs no secrets, so it runs on every pull request, including Dependabot's and forks'. |
 | `e2e (fly)`                        | Checks out `@comapeo/core`, installs the packed candidate npm package over core's copy, and runs `test-e2e/server.js` against the candidate image deployed on Fly.                                 |
