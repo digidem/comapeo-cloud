@@ -37,7 +37,8 @@ while read -r client; do
     overrides: ({"better-sqlite3": "13.0.3"} + (.overrides // {}))}' \
     <<<"$client" >"$dir/package.json"
   if (cd "$dir" && npm install --ignore-scripts --no-audit --no-fund --loglevel=error &&
-    node "$here/client.js" "$url"); then
+    SERVER_URL=$url node --test --test-force-exit --test-timeout=180000 \
+      "$here/client.js"); then
     echo "::endgroup::"
     echo "✔ core $name"
   else
