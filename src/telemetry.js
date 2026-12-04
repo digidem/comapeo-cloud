@@ -309,11 +309,23 @@ export class Telemetry {
           this.#abortController.signal,
         ]),
       })
-      await response.body?.cancel()
       if (!response.ok) {
+        await response.body?.cancel()
         this.#log.debug(
           'telemetry report not accepted, status %d',
           response.status,
+        )
+        return
+      }
+      // The metrics service answers 202 even when it rejects lines
+      const result =
+        /** @type {{ accepted?: unknown, rejected?: unknown, errors?: unknown } | null} */ (
+          await response.json()
+        )
+      if (result?.rejected !== 0 || result?.accepted !== lines.length) {
+        this.#log.debug(
+          { errors: result?.errors },
+          'telemetry report not accepted',
         )
         return
       }

@@ -317,6 +317,15 @@ test('first report is sent an hour after start, then every 24 hours', async (t) 
     endpoint.requests.map((r) => r.lines.map((l) => l.properties.report_month)),
     [['2026-11'], ['2026-11']],
   )
+  // The metrics service dedupes on event_id and the day of timestamp
+  assert.deepEqual(
+    endpoint.requests.map((r) => r.lines[0]?.timestamp),
+    [NOV_15 + HOUR, NOV_15 + 25 * HOUR],
+  )
+  assert.equal(
+    endpoint.requests[0]?.lines[0]?.event_id,
+    endpoint.requests[1]?.lines[0]?.event_id,
+  )
   // Deployers can't see debug logs, so each send is printed at info
   assert.deepEqual(
     infoLogs.map(([obj]) => obj),
@@ -523,6 +532,43 @@ test('rollover with a failing endpoint keeps the previous month until it is acce
   assert.equal(novAccepted.length, 1)
 })
 
+test('a 202 that rejects lines keeps the pending report; one that accepts all clears it', async (t) => {
+  /** @type {(lines: Envelope[]) => string} */
+  let reply = (lines) =>
+    JSON.stringify({
+      accepted: lines.length - 1,
+      rejected: 1,
+      errors: [{ line: 1, message: 'Invalid key: Expected "server"' }],
+    })
+  const { endpoint, projects, start, debugLogs } = await setup(t, {
+    now: NOV_30_LATE,
+    reply: (lines) => reply(lines),
+  })
+  const telemetry = await start()
+  telemetry.recordSync(projects[0], 'comapeo-core/8.1.0')
+  await settle(telemetry)
+  t.mock.timers.setTime(DEC_2)
+  await telemetry.send()
+  assert(debugLogs.some((msg) => msg.includes('telemetry report not accepted')))
+
+  reply = () => 'not json'
+  t.mock.timers.setTime(DEC_2 + DAY)
+  await telemetry.send()
+
+  reply = acceptAll
+  t.mock.timers.setTime(DEC_2 + 2 * DAY)
+  await telemetry.send()
+  t.mock.timers.setTime(DEC_2 + 3 * DAY)
+  await telemetry.send()
+
+  assert.deepEqual(reportMonths(endpoint), [
+    ['2026-11', '2026-12'],
+    ['2026-11', '2026-12'],
+    ['2026-11', '2026-12'],
+    ['2026-12'],
+  ])
+})
+
 test('pending reports older than three months are dropped', async (t) => {
   const { endpoint, projects, start } = await setup(t, {
     now: NOV_15,
@@ -669,15 +715,19 @@ test('server.js: telemetry is on by default and says so', async (t) => {
  * @param {object} options
  * @param {number} options.now
  * @param {() => number} [options.status]
+ * @param {(lines: Envelope[]) => string} [options.reply]
  * @param {string} [options.endpoint]
  * @param {number} [options.projectCount]
  */
-async function setup(t, { now, status, endpoint: url, projectCount = 2 }) {
+async function setup(
+  t,
+  { now, status, reply, endpoint: url, projectCount = 2 },
+) {
   /** @type {Telemetry[]} */
   const started = []
   // Registered first so that instances close before their directory is removed
   t.after(() => Promise.all(started.map((s) => s.close())))
-  const endpoint = await startEndpoint(t, status)
+  const endpoint = await startEndpoint(t, status, reply)
   const storageDir = await tempDir(t)
   const projects = Array.from({ length: projectCount }, randomProjectPublicId)
   /** @type {string[]} */
@@ -718,8 +768,9 @@ async function setup(t, { now, status, endpoint: url, projectCount = 2 }) {
 /**
  * @param {TestContext} t
  * @param {() => number | null} [status] null leaves the request hanging
+ * @param {(lines: Envelope[]) => string} [reply]
  */
-async function startEndpoint(t, status = () => 202) {
+async function startEndpoint(t, status = () => 202, reply = acceptAll) {
   /** @type {Array<{ headers: http.IncomingHttpHeaders, body: string, lines: Envelope[], status: number | null }>} */
   const requests = []
   const received = new EventEmitter()
@@ -727,17 +778,14 @@ async function startEndpoint(t, status = () => 202) {
     let body = ''
     for await (const chunk of req) body += chunk
     const code = status()
-    requests.push({
-      headers: req.headers,
-      body,
-      lines: body
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => JSON.parse(line)),
-      status: code,
-    })
+    /** @type {Envelope[]} */
+    const lines = body
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+    requests.push({ headers: req.headers, body, lines, status: code })
     received.emit('request')
-    if (code !== null) res.writeHead(code).end('{}')
+    if (code !== null) res.writeHead(code).end(reply(lines))
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -755,6 +803,11 @@ async function startEndpoint(t, status = () => 202) {
       while (requests.length < n) await once(received, 'request')
     },
   }
+}
+
+/** @param {Envelope[]} lines */
+function acceptAll(lines) {
+  return JSON.stringify({ accepted: lines.length, rejected: 0, errors: [] })
 }
 
 /** @param {Telemetry} telemetry */
