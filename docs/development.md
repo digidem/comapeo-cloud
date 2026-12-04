@@ -100,17 +100,20 @@ npm run compat:install
 SERVER_IMAGE=comapeo-cloud:dev npm run compat
 ```
 
-Each file in `test-compat/clients` is one CoMapeo Mobile release that is still in use. It holds the manifest and lockfile of the app's backend at that release, cut down to `@comapeo/core` and its dependencies, so the client runs with the versions that shipped. `npm run compat:install` installs them all into `test-compat/installed`, which takes about 1.5 GB. With `-- --latest` it also installs the latest release of `@comapeo/core` on npm as one more client, because that version may not be in an app yet. CI does this on release pull requests only, since that client changes without any change here.
+Each file in `test-compat/clients` is one CoMapeo Mobile or Desktop release that the server supports. It holds the manifest and lockfile of `@comapeo/core` in the app at that release, cut down to `@comapeo/core` and its dependencies, so the client runs with the versions that shipped. `npm run compat:install` installs them all into `test-compat/installed`, which takes about 1.5 GB. With `-- --latest` it also installs the latest release of `@comapeo/core` on npm as one more client, because that version may not be in an app yet. CI does this on release pull requests only, since that client changes without any change here.
 
-A client is not exactly what runs on a phone. It runs on the Node version in `.nvmrc`, not in the app. In releases that shipped `better-sqlite3` 11, which has no prebuilt binary for that Node version, it is replaced with 13.0.3, the version later releases ship. The patches the app applies to its dependencies are left out. CoMapeo Desktop releases are not covered.
+A client is not exactly what runs on a phone. It runs on the Node version in `.nvmrc`, not in the app. In releases that shipped `better-sqlite3` 11, which has no prebuilt binary for that Node version, it is replaced with 13.0.3, the version later releases ship. The patches the app applies to its dependencies are left out. A Desktop client runs core as the app's main process does, but outside Electron.
 
-When a mobile release ships a new version of `@comapeo/core`, add it:
+When an app release ships a new version of `@comapeo/core`, add it:
 
 ```sh
-node test-compat/add-client.js v14.1
+node test-compat/add-client.js mobile v14.1
+node test-compat/add-client.js desktop v3.0
 ```
 
-The script reads the backend's lockfile from `comapeo-mobile` at that tag or, from v14, from `@comapeo/core-react-native` at the version the app pins. It fails if any dependency would differ from what shipped. `node test-compat/check-clients.js` lists the releases, from the oldest client on, whose version of core has no client. CI runs it on every pull request: it fails a release pull request and shows a warning on others. Keep one file for each version of core, from the last release that shipped it, and delete a file once the usage figures show that nobody runs that release any more. The files are not named `package.json` and `package-lock.json`, so that dependency scanners don't report versions that are old on purpose.
+For mobile, the script reads the backend's lockfile from `comapeo-mobile` at that tag or, from v14, from `@comapeo/core-react-native` at the version the app pins. For Desktop it reads the app's own lockfile. It fails if any dependency would differ from what shipped. `node test-compat/check-clients.js` lists the releases, from the oldest supported release of each app on, whose version of core has no client. CI runs it on every pull request: it fails a release pull request and shows a warning on others.
+
+Keep one file for each version of core, from the last release that shipped it, and also a file for a release that shipped the same core with different versions of the packages that carry the sync protocol (`@hyperswarm/secret-stream`, `protomux`, `ws`, `hypercore`, `corestore`, `@comapeo/schema`). Desktop v3.0 has its own file for that reason. The oldest supported releases are in `test-compat/app-backend.js` and the table in [versioning.md](./versioning.md#supported-client-versions); a client is removed only as that policy allows, in a major release after a deprecation. The files are not named `package.json` and `package-lock.json`, so that dependency scanners don't report versions that are old on purpose.
 
 ## How CI fits together
 

@@ -42,12 +42,17 @@ jobs:
       - run: npm test
       # A release should be tested against every app version in use. Other PRs
       # only warn, so that an app release does not block unrelated work.
-      - name: Check that each mobile release has a compatibility client
+      - name: Check that each app release has a compatibility client
         env:
           LEVEL: ${{ env.RELEASE_PR == 'true' && 'error' || 'warning' }}
         run: |
-          node test-compat/check-clients.js && exit 0
-          echo "::$LEVEL::test-compat/clients does not cover every mobile release; see this step's log"
+          status=0
+          node test-compat/check-clients.js || status=$?
+          case $status in
+            0) exit 0 ;;
+            1) echo "::$LEVEL::test-compat/clients does not cover every app release; see this step's log" ;;
+            *) echo "::$LEVEL::Could not check the app releases; see this step's log" ;;
+          esac
           [ "$LEVEL" = warning ]
 
   docker:

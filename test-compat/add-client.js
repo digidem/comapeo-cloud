@@ -1,27 +1,29 @@
 #!/usr/bin/env node
-// Adds a client for a CoMapeo Mobile release to ./clients, with the versions
-// of @comapeo/core and its dependencies that shipped in that release. See
-// docs/development.md.
+// Adds a client for a CoMapeo Mobile or Desktop release to ./clients, with the
+// versions of @comapeo/core and its dependencies that shipped in that release.
+// See docs/development.md.
 //
-// Usage: node test-compat/add-client.js <mobile release tag, e.g. v14.1>
+// Usage: node test-compat/add-client.js <mobile|desktop> <release tag, e.g. v14.1>
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { findBackend } from './mobile-backend.js'
+import { REPOS, findBackend } from './app-backend.js'
 
 // Older releases shipped better-sqlite3 11, which has no prebuilt binary for
 // the Node version the tests run on. Later releases ship this version.
 const BETTER_SQLITE3 = '13.0.3'
 
-const tag = process.argv[2]
-if (!tag) {
-  console.error('Usage: node test-compat/add-client.js <mobile release tag>')
+const [app, tag] = process.argv.slice(2)
+if (!(app === 'mobile' || app === 'desktop') || !tag) {
+  console.error(
+    `Usage: node test-compat/add-client.js <${Object.keys(REPOS).join('|')}> <release tag>`,
+  )
   process.exit(1)
 }
 
-const source = await findBackend(tag)
+const source = await findBackend(app, tag)
 const sourcePackages = source.lock.packages
 const coreVersion = sourcePackages['node_modules/@comapeo/core']?.version
 if (!coreVersion) throw new Error(`No @comapeo/core in ${source.url}`)
@@ -38,7 +40,7 @@ if (shippedSqlite && Number(shippedSqlite.split('.')[0]) < 13) {
 }
 
 const manifest = {
-  name: `compat-client-mobile-${tag}`,
+  name: `compat-client-${app}-${tag}`,
   private: true,
   dependencies: { '@comapeo/core': coreVersion },
   ...(Object.keys(overrides).length > 0 && { overrides }),
@@ -65,12 +67,12 @@ const changed = Object.keys(lock.packages).filter(
 )
 if (changed.length > 0) {
   console.error(
-    `These packages differ from what shipped in ${tag}:\n  ${changed.join('\n  ')}`,
+    `These packages differ from what shipped in ${app} ${tag}:\n  ${changed.join('\n  ')}`,
   )
   process.exit(1)
 }
 
-const file = path.join(import.meta.dirname, 'clients', `mobile-${tag}.json`)
+const file = path.join(import.meta.dirname, 'clients', `${app}-${tag}.json`)
 writeJson(file, { source: source.url, manifest, lock })
 console.log(`Added ${path.relative(process.cwd(), file)}: core ${coreVersion}`)
 
