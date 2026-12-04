@@ -12,18 +12,18 @@ const BASELINE_URL = new URL(
 test('a response field promised since 1.0.0 has not been removed or changed', () => {
   /** @type {Record<string, Record<string, string>>} */
   const baseline = JSON.parse(fs.readFileSync(BASELINE_URL, 'utf8'))
-
-  assert.deepEqual(Object.keys(responseSchemas), Object.keys(baseline))
+  /** @type {Record<string, object | undefined>} */
+  const schemas = responseSchemas
 
   /** @type {string[]} */
   const broken = []
-  for (const [name, schema] of Object.entries(responseSchemas)) {
-    const fields = listFields(schema)
-    for (const [path, promised] of Object.entries(baseline[name] ?? {})) {
-      const actual = fields[path]
-      // A field that becomes required is not a breaking change for a reader
-      if (actual !== promised && actual !== promised + ', required') {
-        broken.push(`${name}: ${path} was "${promised}", is "${actual}"`)
+  for (const [name, promisedFields] of Object.entries(baseline)) {
+    const fields = listFields(schemas[name] ?? {})
+    for (const [path, promised] of Object.entries(promisedFields)) {
+      // A field that becomes required is a change too: the serialiser throws
+      // on a stored document that lacks it
+      if (fields[path] !== promised) {
+        broken.push(`${name}: ${path} was "${promised}", is "${fields[path]}"`)
       }
     }
   }
@@ -36,7 +36,8 @@ test('a response field promised since 1.0.0 has not been removed or changed', ()
 })
 
 /**
- * Flattens a JSON schema to `{ 'a.b[]': 'string, required' }`.
+ * Flattens a JSON schema to `{ 'a.b[]': 'string, required' }`. Enum and const
+ * values are left out, so a new enum value counts as an addition.
  *
  * @param {any} schema
  * @param {string} [path]
@@ -45,9 +46,9 @@ test('a response field promised since 1.0.0 has not been removed or changed', ()
  * @returns {Record<string, string>}
  */
 function listFields(schema, path = '', required = false, fields = {}) {
-  const variants = schema.anyOf || schema.oneOf
-  const type = variants ? 'one of' : [schema.type].flat().join(' or ')
-  if (path) fields[path] = type + (required ? ', required' : '')
+  /** @type {any[]} */
+  const variants = schema.anyOf || schema.oneOf || []
+  if (path) fields[path] = describe(schema) + (required ? ', required' : '')
 
   const prefix = path ? path + '.' : ''
   for (const [key, property] of Object.entries(schema.properties ?? {})) {
@@ -61,8 +62,23 @@ function listFields(schema, path = '', required = false, fields = {}) {
     const index = Array.isArray(schema.items) ? i : ''
     listFields(item, `${path}[${index}]`, false, fields)
   }
-  for (const [i, variant] of (variants ?? []).entries()) {
-    listFields(variant, `${path}|${i}`, false, fields)
+  for (const [i, variant] of variants.entries()) {
+    // Named by type so that reordering the variants changes nothing
+    let key = `${path}|${describe(variant)}`
+    if (key in fields) key += i
+    listFields(variant, key, false, fields)
   }
   return fields
+}
+
+/**
+ * @param {any} schema
+ * @returns {string}
+ */
+function describe(schema) {
+  /** @type {any[] | undefined} */
+  const variants = schema.anyOf || schema.oneOf
+  if (variants) return `one of (${variants.map(describe).sort().join(', ')})`
+  const type = [schema.type].flat().join(' or ')
+  return schema.format ? `${type} (${schema.format})` : type
 }
