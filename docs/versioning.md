@@ -39,9 +39,10 @@ CoMapeo apps are built on `@comapeo/core`, and what matters for syncing is the c
 | 5.5.0           | mobile v10.0 to v10.5      |
 | 7.1.0           | mobile v12.0 to v12.2      |
 | 7.4.0           | mobile v13.x, desktop v3.0 |
-| 7.5.2           | mobile v14.x               |
+| 7.5.2           | mobile v14.0               |
+| 7.7.0           | mobile v14.1 and v14.2     |
 
-"Supports" means that an app on that version can add the server to a project and sync through it. Continuous integration tests exactly that for each version in the list, and for the current development version of core, before a release is published.
+"Supports" means that an app on that version can add the server to a project and sync through it. Continuous integration tests exactly that for each version in the list, and for the latest release of core, before a release is published.
 
 The list changes in two ways.
 
