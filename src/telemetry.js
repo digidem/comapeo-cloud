@@ -2,7 +2,10 @@ import crypto from 'node:crypto'
 import fsPromises from 'node:fs/promises'
 import path from 'node:path'
 
+import { detectSystem } from './telemetry-system.js'
+
 /** @import { FastifyInstance, FastifyBaseLogger } from 'fastify' */
+/** @import { Host, SystemSources } from './telemetry-system.js' */
 
 export const TELEMETRY_ENDPOINT = 'https://metrics.comapeo.app/v1'
 // The metrics service has no server token yet. It ships in a public image, so it filters spam and is not a secret.
@@ -32,8 +35,6 @@ const MAX_STORED_CLIENTS = 100
 
 const KNOWN_APP_NAMES = new Set(['CoMapeo-Mobile', 'CoMapeo-Desktop'])
 const PLATFORMS = new Set(['android', 'ios', 'windows', 'macos', 'linux'])
-/** @type {Partial<Record<NodeJS.Platform, string>>} */
-const OS_NAMES = { linux: 'linux', darwin: 'macos', win32: 'windows' }
 const VERSION_PATTERN = '[0-9A-Za-z.+\\-]{1,32}'
 const APP_TOKEN_REGEX = new RegExp(
   `^([A-Za-z][A-Za-z0-9\\-]{0,31})/(${VERSION_PATTERN}) \\(([a-z]+)\\)(?:\\s|$)`,
@@ -60,10 +61,12 @@ const CORE_TOKEN_REGEX = new RegExp(
  * @typedef {object} ReportProperties
  * @prop {string} report_month
  * @prop {string} core_version
- * @prop {number} node_major
+ * @prop {string} node_version
  * @prop {'x64' | 'arm64' | 'other'} arch
+ * @prop {string | null} libc
  * @prop {'docker' | 'npm'} distribution
- * @prop {'fly' | 'other'} host
+ * @prop {Host} host
+ * @prop {boolean} kubernetes
  * @prop {number} project_count
  * @prop {string} projects_synced_bucket
  * @prop {ReportedClient[]} clients
@@ -103,11 +106,14 @@ const CORE_TOKEN_REGEX = new RegExp(
  * @typedef {object} Environment
  * @prop {string} cloudVersion
  * @prop {string} coreVersion
- * @prop {number} nodeMajor
+ * @prop {string} nodeVersion
  * @prop {string} arch
  * @prop {string} os
+ * @prop {string | null} osVersion
+ * @prop {string | null} libc
  * @prop {'docker' | 'npm'} distribution
- * @prop {'fly' | 'other'} host
+ * @prop {Host} host
+ * @prop {boolean} kubernetes
  * @prop {boolean} allowedProjectsSet
  * @prop {boolean} syncTimeoutSet
  */
@@ -165,19 +171,21 @@ export function addTelemetry(fastify, options) {
 }
 
 /**
+ * Reads files and runs synchronously, so call it once at startup.
+ *
  * @param {Pick<NodeJS.Process, 'env' | 'arch' | 'platform' | 'versions'>} proc
  * @param {{ cloudVersion: string, coreVersion: string, allowedProjectsSet: boolean, syncTimeoutSet: boolean }} options
+ * @param {Pick<SystemSources, 'readFile' | 'glibcVersion'>} [sources] for tests
  * @returns {Environment}
  */
-export function readEnvironment(proc, options) {
+export function readEnvironment(proc, options, sources) {
   return {
     ...options,
-    nodeMajor: Number.parseInt(proc.versions.node, 10),
+    ...detectSystem({ platform: proc.platform, env: proc.env, ...sources }),
+    nodeVersion: proc.versions.node,
     arch: proc.arch,
-    os: OS_NAMES[proc.platform] ?? 'other',
     distribution:
       proc.env.COMAPEO_CLOUD_DISTRIBUTION === 'docker' ? 'docker' : 'npm',
-    host: proc.env.FLY_APP_NAME ? 'fly' : 'other',
   }
 }
 
@@ -512,13 +520,15 @@ export function buildEnvelope({
   const properties = {
     report_month: state.month,
     core_version: environment.coreVersion,
-    node_major: environment.nodeMajor,
+    node_version: environment.nodeVersion,
     arch:
       environment.arch === 'x64' || environment.arch === 'arm64'
         ? environment.arch
         : 'other',
+    libc: environment.libc,
     distribution: environment.distribution,
     host: environment.host,
+    kubernetes: environment.kubernetes,
     project_count: projectCount,
     projects_synced_bucket: syncedProjectsBucket(state.projects.length),
     clients: reportedClients(state.clients),
@@ -545,7 +555,7 @@ export function buildEnvelope({
         ? 'pre'
         : 'production',
       os: environment.os,
-      os_version: null,
+      os_version: environment.osVersion,
       app_locale: null,
       device_locales: null,
       country: null,

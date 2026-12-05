@@ -15,6 +15,7 @@ import {
   setImmediate as nextLoop,
 } from 'node:timers/promises'
 
+import { detectSystem } from '../src/telemetry-system.js'
 import {
   Telemetry,
   addTelemetry,
@@ -43,11 +44,14 @@ const FIXTURE_PATH = new URL('./fixtures/server-report.json', import.meta.url)
 const ENVIRONMENT = {
   cloudVersion: '1.0.0',
   coreVersion: '8.1.0',
-  nodeMajor: 24,
+  nodeVersion: '24.22.3',
   arch: 'x64',
-  os: 'linux',
+  os: 'debian',
+  osVersion: '13',
+  libc: 'glibc 2.41',
   distribution: 'docker',
-  host: 'other',
+  host: 'unknown',
+  kubernetes: false,
   allowedProjectsSet: false,
   syncTimeoutSet: false,
 }
@@ -200,8 +204,13 @@ test('the envelope matches the fixture', async () => {
     },
     environment: {
       ...ENVIRONMENT,
+      os: 'debian',
+      osVersion: '12',
+      nodeVersion: '24.22.3',
+      libc: 'glibc 2.36',
       distribution: 'docker',
       host: 'fly',
+      kubernetes: false,
       allowedProjectsSet: true,
     },
     projectCount: 2,
@@ -475,26 +484,213 @@ test('a restart does not send early', async (t) => {
   await endpoint.waitForRequests(2)
 })
 
-test('os is reported as linux, macos, windows or other', () => {
-  /** @type {Array<[NodeJS.Platform, string]>} */
+test('operating system and version', () => {
+  /** @type {Array<[string | null, string, string | null]>} */
   const cases = [
-    ['linux', 'linux'],
+    ['ID=debian\nVERSION_ID="12"\n', 'debian', '12'],
+    ['NAME="Ubuntu"\nID=ubuntu\nVERSION_ID="24.04"\n', 'ubuntu', '24.04'],
+    ['ID=alpine\nVERSION_ID=3.20.3\n', 'alpine', '3.20.3'],
+    ["ID='opensuse-leap'\nVERSION_ID='15.6'\n", 'opensuse', '15.6'],
+    ['ID=amzn\nVERSION_ID="2023"\n', 'amzn', '2023'],
+    ['ID=arch\n', 'arch', null],
+    ['ID=debian\nVERSION_ID="12 (bookworm)"\n', 'debian', null],
+    ['ID=nixos\nVERSION_ID="24.11"\n', 'linux', null],
+    [null, 'linux', null],
+  ]
+  for (const [osRelease, os, osVersion] of cases) {
+    const system = detectSystem({
+      platform: 'linux',
+      env: {},
+      readFile: fakeFiles(osRelease ? { '/etc/os-release': osRelease } : {}),
+      glibcVersion: () => '2.36',
+    })
+    assert.equal(system.os, os, String(osRelease))
+    assert.equal(system.osVersion, osVersion, String(osRelease))
+  }
+  const fallback = detectSystem({
+    platform: 'linux',
+    env: {},
+    readFile: fakeFiles({ '/usr/lib/os-release': 'ID=fedora\nVERSION_ID=41' }),
+    glibcVersion: () => '2.40',
+  })
+  assert.deepEqual([fallback.os, fallback.osVersion], ['fedora', '41'])
+
+  /** @type {Array<[NodeJS.Platform, string]>} */
+  const platforms = [
     ['darwin', 'macos'],
     ['win32', 'windows'],
     ['freebsd', 'other'],
   ]
-  for (const [platform, os] of cases) {
-    const environment = readEnvironment(
-      { env: {}, arch: 'x64', platform, versions: process.versions },
-      {
-        cloudVersion: '1.0.0',
-        coreVersion: '8.1.0',
-        allowedProjectsSet: false,
-        syncTimeoutSet: false,
-      },
+  for (const [platform, os] of platforms) {
+    const system = detectSystem({
+      platform,
+      env: {},
+      readFile: fakeFiles({ '/etc/os-release': 'ID=debian\nVERSION_ID=12' }),
+      glibcVersion: () => '2.36',
+    })
+    assert.deepEqual(
+      [system.os, system.osVersion, system.libc],
+      [os, null, null],
     )
-    assert.equal(environment.os, os)
   }
+})
+
+test('libc', () => {
+  /** @type {Array<[() => string | undefined, string | null]>} */
+  const cases = [
+    [() => '2.36', 'glibc 2.36'],
+    [() => '2.41.9000', 'glibc 2.41'],
+    [() => 'unexpected', null],
+    // Node reports no glibc version on musl
+    [() => void 0, 'musl'],
+  ]
+  for (const [version, libc] of cases) {
+    const system = detectSystem({
+      platform: 'linux',
+      env: {},
+      readFile: fakeFiles({}),
+      glibcVersion: version,
+    })
+    assert.equal(system.libc, libc)
+  }
+})
+
+test('host from platform environment variables', () => {
+  /** @type {Array<[Record<string, string>, string]>} */
+  const cases = [
+    [{ FLY_APP_NAME: 'a', FLY_REGION: 'lhr' }, 'fly'],
+    [{ RAILWAY_PROJECT_ID: 'a' }, 'railway'],
+    [{ RENDER: 'true' }, 'render'],
+    [{ DYNO: 'web.1' }, 'heroku'],
+    [{ K_SERVICE: 'a' }, 'cloud_run'],
+    [{ WEBSITE_SITE_NAME: 'a' }, 'azure_app_service'],
+    [{ ECS_CONTAINER_METADATA_URI_V4: 'http://169.254.170.2/v4/x' }, 'aws_ecs'],
+    [{ FLY_APP_NAME: 'a', DYNO: 'web.1' }, 'fly'],
+  ]
+  for (const [env, host] of cases) {
+    // Platform variables win over the machine's own markers
+    const readFile = fakeFiles({
+      '/sys/class/dmi/id/sys_vendor': 'Amazon EC2\n',
+    })
+    for (const platform of /** @type {const} */ (['linux', 'darwin'])) {
+      const system = detectSystem({ platform, env, readFile, glibcVersion })
+      assert.equal(system.host, host, JSON.stringify(env))
+    }
+  }
+})
+
+test('host from machine markers, and unknown otherwise', () => {
+  const dmi = '/sys/class/dmi/id/'
+  /** @type {Array<[Record<string, string>, string]>} */
+  const cases = [
+    [{ [dmi + 'sys_vendor']: 'Amazon EC2\n' }, 'aws'],
+    [
+      { '/sys/hypervisor/uuid': 'ec2e1916-9099-7caf-fd21-012345abcdef\n' },
+      'aws',
+    ],
+    [
+      {
+        [dmi + 'sys_vendor']: 'Google\n',
+        [dmi + 'product_name']: 'Google Compute Engine\n',
+      },
+      'gcp',
+    ],
+    [
+      {
+        [dmi + 'sys_vendor']: 'Microsoft Corporation\n',
+        [dmi + 'product_name']: 'Virtual Machine\n',
+        [dmi + 'chassis_asset_tag']: '7783-7084-3265-9085-8269-3286-77\n',
+      },
+      'azure',
+    ],
+    [{ [dmi + 'sys_vendor']: 'Hetzner\n' }, 'hetzner'],
+    [{ [dmi + 'sys_vendor']: 'DigitalOcean\n' }, 'digitalocean'],
+    [{ [dmi + 'sys_vendor']: 'Linode\n' }, 'linode'],
+    [{ [dmi + 'sys_vendor']: 'Akamai\n' }, 'linode'],
+    [{ [dmi + 'chassis_asset_tag']: 'OracleCloud.com\n' }, 'oracle'],
+    [{ [dmi + 'sys_vendor']: 'Scaleway\n' }, 'scaleway'],
+    [
+      { '/proc/device-tree/model': 'Raspberry Pi 4 Model B Rev 1.4\0' },
+      'raspberry_pi',
+    ],
+    // Plain Hyper-V is not Azure without Azure's asset tag
+    [
+      {
+        [dmi + 'sys_vendor']: 'Microsoft Corporation\n',
+        [dmi + 'product_name']: 'Virtual Machine\n',
+      },
+      'unknown',
+    ],
+    [{ [dmi + 'sys_vendor']: 'OpenStack Foundation\n' }, 'unknown'],
+    [{ [dmi + 'sys_vendor']: 'QEMU\n' }, 'unknown'],
+    [{}, 'unknown'],
+  ]
+  for (const [files, host] of cases) {
+    const system = detectSystem({
+      platform: 'linux',
+      env: {},
+      readFile: fakeFiles(files),
+      glibcVersion,
+    })
+    assert.equal(system.host, host, JSON.stringify(files))
+  }
+  const mac = detectSystem({
+    platform: 'darwin',
+    env: {},
+    readFile: fakeFiles({ [dmi + 'sys_vendor']: 'Hetzner\n' }),
+    glibcVersion,
+  })
+  assert.equal(mac.host, 'unknown', 'machine markers are only read on Linux')
+})
+
+test('kubernetes', () => {
+  for (const [env, kubernetes] of /** @type {const} */ ([
+    [{ KUBERNETES_SERVICE_HOST: '10.0.0.1' }, true],
+    [{}, false],
+  ])) {
+    const system = detectSystem({
+      platform: 'linux',
+      env,
+      readFile: fakeFiles({}),
+      glibcVersion,
+    })
+    assert.equal(system.kubernetes, kubernetes)
+  }
+})
+
+test('readEnvironment combines detection with versions and distribution', () => {
+  const environment = readEnvironment(
+    {
+      env: { COMAPEO_CLOUD_DISTRIBUTION: 'docker', FLY_APP_NAME: 'x' },
+      arch: 'arm64',
+      platform: 'linux',
+      versions: { ...process.versions, node: '24.22.3' },
+    },
+    {
+      cloudVersion: '1.0.0',
+      coreVersion: '8.1.0',
+      allowedProjectsSet: false,
+      syncTimeoutSet: true,
+    },
+    {
+      readFile: fakeFiles({ '/etc/os-release': 'ID=debian\nVERSION_ID="13"' }),
+      glibcVersion: () => '2.41',
+    },
+  )
+  assert.deepEqual(environment, {
+    cloudVersion: '1.0.0',
+    coreVersion: '8.1.0',
+    allowedProjectsSet: false,
+    syncTimeoutSet: true,
+    os: 'debian',
+    osVersion: '13',
+    libc: 'glibc 2.41',
+    host: 'fly',
+    kubernetes: false,
+    nodeVersion: '24.22.3',
+    arch: 'arm64',
+    distribution: 'docker',
+  })
 })
 
 test('rollover with a failing endpoint keeps the previous month until it is accepted', async (t) => {
@@ -805,6 +1001,15 @@ async function startEndpoint(t, status = () => 202, reply = acceptAll) {
   }
 }
 
+/** @param {Record<string, string>} files */
+function fakeFiles(files) {
+  return (/** @type {string} */ path) => files[path] ?? null
+}
+
+function glibcVersion() {
+  return '2.36'
+}
+
 /** @param {Envelope[]} lines */
 function acceptAll(lines) {
   return JSON.stringify({ accepted: lines.length, rejected: 0, errors: [] })
@@ -853,10 +1058,12 @@ function assertOnlyKnownFields(envelope) {
   assert.deepEqual(Object.keys(envelope.properties), [
     'report_month',
     'core_version',
-    'node_major',
+    'node_version',
     'arch',
+    'libc',
     'distribution',
     'host',
+    'kubernetes',
     'project_count',
     'projects_synced_bucket',
     'clients',
