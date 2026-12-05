@@ -8,8 +8,8 @@ import { detectSystem } from './telemetry-system.js'
 /** @import { Host, SystemSources } from './telemetry-system.js' */
 
 export const TELEMETRY_ENDPOINT = 'https://metrics.comapeo.app/v1'
-// The metrics service has no server token yet. It ships in a public image, so it filters spam and is not a secret.
-export const TELEMETRY_TOKEN = 'TODO-set-before-release'
+// Must match SERVER_AUTH_TOKEN on the metrics worker. It ships in a public image, so it filters spam and is not a secret.
+export const TELEMETRY_TOKEN = '9acca83f42e3505b5b3f64da0294eeba'
 export const TELEMETRY_DOCS_URL =
   'https://github.com/digidem/comapeo-cloud/blob/main/docs/telemetry.md'
 
