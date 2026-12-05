@@ -14,16 +14,21 @@ One report per calendar month (UTC), sent again each day while the month lasts, 
 | `app_version`                              | The version of CoMapeo Cloud                                                                                                                                                                                                                                                                     |
 | `report_month`                             | The month the report covers, such as `2026-12`                                                                                                                                                                                                                                                   |
 | `core_version`                             | The version of `@comapeo/core` the server uses                                                                                                                                                                                                                                                   |
-| `node_major`                               | The major version of Node.js, such as `24`                                                                                                                                                                                                                                                       |
+| `node_version`                             | The version of Node.js, such as `24.22.3`                                                                                                                                                                                                                                                        |
 | `arch`                                     | The processor type: `x64`, `arm64` or `other`                                                                                                                                                                                                                                                    |
-| `os`                                       | The operating system: `linux`, `macos`, `windows` or `other`                                                                                                                                                                                                                                     |
+| `os`                                       | The operating system: for Linux, the distribution if it is one of `debian`, `ubuntu`, `alpine`, `rhel`, `centos`, `rocky`, `almalinux`, `fedora`, `amzn`, `arch` or `opensuse`, otherwise `linux`; or `macos`, `windows` or `other`                                                              |
+| `os_version`                               | The version of that Linux distribution, such as `13`. In the Docker image this is the image's own Debian release, not the host's.                                                                                                                                                                |
+| `libc`                                     | On Linux, the C library: `glibc` with its version, such as `glibc 2.41`, or `musl`                                                                                                                                                                                                               |
 | `distribution`                             | Whether the server runs from the Docker image or from npm                                                                                                                                                                                                                                        |
-| `host`                                     | `fly` if the server runs on Fly.io, otherwise `other`                                                                                                                                                                                                                                            |
+| `host`                                     | The hosting service, if the server can tell: `fly`, `railway`, `render`, `heroku`, `cloud_run`, `azure_app_service`, `aws_ecs`, `aws`, `gcp`, `azure`, `hetzner`, `digitalocean`, `linode`, `oracle`, `scaleway` or `raspberry_pi`, otherwise `unknown`                                          |
+| `kubernetes`                               | Whether the server runs in Kubernetes                                                                                                                                                                                                                                                            |
 | `project_count`                            | How many projects the server holds                                                                                                                                                                                                                                                               |
 | `projects_synced_bucket`                   | How many projects synced with the server this month, as a range: `0`, `1`, `2to5`, `6to20` or `21plus`                                                                                                                                                                                           |
 | `clients`                                  | The versions of the apps that synced this month. For each: the version of `@comapeo/core` in the app, the app's name, version and platform if the app sends them, and how many projects synced with it as a range (`1`, `2to5` or `6plus`). At most 20 are listed and the rest grouped together. |
 | `allowed_projects_set`, `sync_timeout_set` | Whether `ALLOWED_PROJECTS` and `SYNC_INACTIVITY_TIMEOUT_MS` are set. Their values are not sent.                                                                                                                                                                                                  |
 | `server_errors_bucket`                     | How many requests failed with a server error this month, as a range: `0`, `1to10`, `11to100` or `101plus`                                                                                                                                                                                        |
+
+The server works out `os`, `libc` and `host` once when it starts, from files on the machine and environment variables. For `host` it checks the variables that hosting services set, such as `FLY_APP_NAME` on Fly.io or `DYNO` on Heroku, then the hardware vendor fields that cloud virtual machines report, then whether the machine is a Raspberry Pi. It makes no network request to find out, and it sends only the names in the table, never the values it read.
 
 App names other than CoMapeo Mobile and CoMapeo Desktop are sent as `other`, without a version. Apps built on a version of `@comapeo/core` that does not yet identify itself to the server are listed with the core version `unknown`.
 
@@ -31,7 +36,7 @@ The first report is sent an hour after the server first starts with telemetry on
 
 ## What is never sent
 
-The server's name, its address or hostname, its device ID, the names or IDs of projects, anything about the people or devices that sync with it, their IP addresses, and any project data. Nothing about where the server or its users are.
+The server's name, its address or hostname, its device ID, the names or IDs of projects, anything about the people or devices that sync with it, their IP addresses, and any project data. Nothing about where the server or its users are, including the region a hosting service runs it in.
 
 To count projects that synced, the server keeps their IDs in `telemetry-state.json` in its data directory. Only the count leaves the server.
 
@@ -51,7 +56,7 @@ The report is printed in the server log each time it is sent, so you can see exa
 
 ```json
 {
-  "event_id": "15907ba2-d364-88da-99ca-350dd3e57026",
+  "event_id": "c0c50f04-197f-85d2-9eaa-554a6f87bdce",
   "stream": "server",
   "event_name": "server_report",
   "subject_id": "6f1c4b0e-8d2a-4c3e-9b7f-1a2b3c4d5e6f",
@@ -66,8 +71,8 @@ The report is printed in the server log each time it is sent, so you can see exa
     "build_version": null,
     "platform": "server",
     "environment": "production",
-    "os": "linux",
-    "os_version": null,
+    "os": "debian",
+    "os_version": "12",
     "app_locale": null,
     "device_locales": null,
     "country": null
@@ -75,10 +80,12 @@ The report is printed in the server log each time it is sent, so you can see exa
   "properties": {
     "report_month": "2026-11",
     "core_version": "8.1.0",
-    "node_major": 24,
+    "node_version": "24.22.3",
     "arch": "x64",
+    "libc": "glibc 2.36",
     "distribution": "docker",
     "host": "fly",
+    "kubernetes": false,
     "project_count": 2,
     "projects_synced_bucket": "2to5",
     "clients": [

@@ -78,7 +78,7 @@ The server is configured with environment variables:
 
 ### Telemetry
 
-The server sends Awana Digital a short anonymous report once a day: its version, the versions of the apps that sync with it, how many projects it holds, and roughly how much it is used. It contains no names, addresses, project IDs or project data. [docs/telemetry.md](./docs/telemetry.md) lists every field. Set `TELEMETRY=false` to turn it off.
+The server sends Awana Digital a short anonymous report once a day: its version, what it runs on (operating system and hosting service), the versions of the apps that sync with it, how many projects it holds, and roughly how much it is used. It contains no names, addresses, project IDs or project data. [docs/telemetry.md](./docs/telemetry.md) lists every field. Set `TELEMETRY=false` to turn it off.
 
 ### HTTPS and reverse proxies
 
