@@ -104,7 +104,7 @@ test('fetch presetRef in observation', async (t) => {
 
   await project.$sync.waitForSync('full')
 
-  const gotObservation = /** @type {Static<Observation>}*/ (
+  const gotObservation = /** @type {Static<typeof Observation>}*/ (
     await runWithRetries(3, async () => {
       const response = await server.inject({
         authority: serverUrl.host,
@@ -183,7 +183,7 @@ test('fetch presetRef in track', async (t) => {
 
   await project.$sync.waitForSync('full')
 
-  const gotTrack = /** @type {Static<Track>}*/ (
+  const gotTrack = /** @type {Static<typeof Track>}*/ (
     await runWithRetries(3, async () => {
       const response = await server.inject({
         authority: serverUrl.host,
@@ -252,7 +252,7 @@ test('returning presets with fetchable fields and icons', async (t) => {
 
   // It's possible that the client thinks it's synced but the server hasn't
   // processed everything yet, so we try a few times.
-  const gotPresets = /** @type {Static<Preset>[]}*/ (
+  const gotPresets = /** @type {Static<typeof Preset>[]}*/ (
     await runWithRetries(3, async () => {
       const response = await server.inject({
         authority: serverUrl.host,
