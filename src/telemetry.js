@@ -1,9 +1,13 @@
+import { Type } from '@sinclair/typebox'
+import { Value } from '@sinclair/typebox/value'
+
 import crypto from 'node:crypto'
 import fsPromises from 'node:fs/promises'
 import path from 'node:path'
 
-import { detectSystem } from './telemetry-system.js'
+import { HOSTS, detectSystem } from './telemetry-system.js'
 
+/** @import { Static } from '@sinclair/typebox' */
 /** @import { FastifyInstance, FastifyBaseLogger } from 'fastify' */
 /** @import { Host, SystemSources } from './telemetry-system.js' */
 
@@ -15,6 +19,7 @@ export const TELEMETRY_DOCS_URL =
 
 const ID_FILE_NAME = 'telemetry-id'
 const STATE_FILE_NAME = 'telemetry-state.json'
+// Bump when the stored shape changes: a file that does not match StateSchema is discarded
 const STATE_VERSION = 1
 
 const SYNC_ROUTE = '/sync/:projectPublicId'
@@ -45,62 +50,78 @@ const CORE_TOKEN_REGEX = new RegExp(
   'u',
 )
 
-/**
- * @typedef {object} Client
- * @prop {string} core_version
- * @prop {string | null} app_name
- * @prop {string | null} app_version
- * @prop {string | null} platform
- */
+const ClientSchema = Type.Object({
+  core_version: Type.String(),
+  app_name: Type.Union([Type.String(), Type.Null()]),
+  app_version: Type.Union([Type.String(), Type.Null()]),
+  platform: Type.Union([Type.String(), Type.Null()]),
+})
+/** @typedef {Static<typeof ClientSchema>} Client */
 
-/**
- * @typedef {Client & { projects_bucket: string }} ReportedClient
- */
+const ReportedClientSchema = Type.Composite([
+  ClientSchema,
+  Type.Object({ projects_bucket: Type.String() }),
+])
+/** @typedef {Static<typeof ReportedClientSchema>} ReportedClient */
 
-/**
- * @typedef {object} ReportProperties
- * @prop {string} report_month
- * @prop {string} core_version
- * @prop {string} node_version
- * @prop {'x64' | 'arm64' | 'other'} arch
- * @prop {string | null} libc
- * @prop {'docker' | 'npm'} distribution
- * @prop {Host} host
- * @prop {boolean} kubernetes
- * @prop {number} project_count
- * @prop {string} projects_synced_bucket
- * @prop {ReportedClient[]} clients
- * @prop {boolean} allowed_projects_set
- * @prop {boolean} sync_timeout_set
- * @prop {string} server_errors_bucket
- */
+const ReportPropertiesSchema = Type.Object({
+  report_month: Type.String(),
+  core_version: Type.String(),
+  node_version: Type.String(),
+  arch: Type.Union([
+    Type.Literal('x64'),
+    Type.Literal('arm64'),
+    Type.Literal('other'),
+  ]),
+  libc: Type.Union([Type.String(), Type.Null()]),
+  distribution: Type.Union([Type.Literal('docker'), Type.Literal('npm')]),
+  host: Type.Union(HOSTS.map((host) => Type.Literal(host))),
+  kubernetes: Type.Boolean(),
+  project_count: Type.Number(),
+  projects_synced_bucket: Type.String(),
+  clients: Type.Array(ReportedClientSchema),
+  allowed_projects_set: Type.Boolean(),
+  sync_timeout_set: Type.Boolean(),
+  server_errors_bucket: Type.String(),
+})
+/** @typedef {Static<typeof ReportPropertiesSchema>} ReportProperties */
 
-/**
- * @typedef {object} Envelope
- * @prop {string} event_id
- * @prop {'server'} stream
- * @prop {'server_report'} event_name
- * @prop {string} subject_id
- * @prop {null} subject_period
- * @prop {null} session_id
- * @prop {number} timestamp
- * @prop {2} schema_version
- * @prop {Record<string, string | null>} context
- * @prop {ReportProperties} properties
- */
+const EnvelopeSchema = Type.Object({
+  event_id: Type.String(),
+  stream: Type.Literal('server'),
+  event_name: Type.Literal('server_report'),
+  subject_id: Type.String(),
+  subject_period: Type.Null(),
+  session_id: Type.Null(),
+  timestamp: Type.Number(),
+  schema_version: Type.Literal(2),
+  context: Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()])),
+  properties: ReportPropertiesSchema,
+})
+/** @typedef {Static<typeof EnvelopeSchema>} Envelope */
 
-/**
- * @typedef {object} State
- * @prop {number} version
- * @prop {string} month
- * @prop {string[]} projects
- * @prop {Array<Client & { projects: string[] }>} clients
- * @prop {number} serverErrors
- * @prop {Envelope[]} pending
- * @prop {number} countingSince
- * @prop {number | null} lastAttemptAt
- * @prop {number | null} lastSentAt
- */
+const StateSchema = Type.Object({
+  version: Type.Literal(STATE_VERSION),
+  month: Type.String({ pattern: '^\\d{4}-\\d{2}$' }),
+  projects: Type.Array(Type.String()),
+  clients: Type.Array(
+    Type.Composite([
+      ClientSchema,
+      Type.Object({ projects: Type.Array(Type.String()) }),
+    ]),
+  ),
+  serverErrors: Type.Number(),
+  pending: Type.Array(EnvelopeSchema),
+  countingSince: Type.Number(),
+  lastAttemptAt: Type.Union([Type.Number(), Type.Null()]),
+  lastSentAt: Type.Union([Type.Number(), Type.Null()]),
+})
+/** @typedef {Static<typeof StateSchema>} State */
+
+const IngestResultSchema = Type.Object({
+  accepted: Type.Number(),
+  rejected: Type.Number(),
+})
 
 /**
  * @typedef {object} Environment
@@ -326,15 +347,13 @@ export class Telemetry {
         return
       }
       // The metrics service answers 202 even when it rejects lines
-      const result =
-        /** @type {{ accepted?: unknown, rejected?: unknown, errors?: unknown } | null} */ (
-          await response.json()
-        )
-      if (result?.rejected !== 0 || result?.accepted !== lines.length) {
-        this.#log.debug(
-          { errors: result?.errors },
-          'telemetry report not accepted',
-        )
+      const result = await response.json()
+      if (
+        !Value.Check(IngestResultSchema, result) ||
+        result.rejected !== 0 ||
+        result.accepted !== lines.length
+      ) {
+        this.#log.debug({ result }, 'telemetry report not accepted')
         return
       }
     } catch (err) {
@@ -453,7 +472,7 @@ export class Telemetry {
         'utf8',
       )
       const state = JSON.parse(json)
-      if (isState(state)) return state
+      if (Value.Check(StateSchema, state)) return state
       this.#log.debug('telemetry state file not recognised, starting afresh')
     } catch (err) {
       if (!isNotFoundError(err)) {
@@ -702,27 +721,6 @@ function emptyState(month, countingSince) {
     lastAttemptAt: null,
     lastSentAt: null,
   }
-}
-
-/**
- * @param {unknown} value
- * @returns {value is State}
- */
-function isState(value) {
-  if (typeof value !== 'object' || value === null) return false
-  const v = /** @type {Record<string, unknown>} */ (value)
-  return (
-    v.version === STATE_VERSION &&
-    typeof v.month === 'string' &&
-    /^\d{4}-\d{2}$/u.test(v.month) &&
-    Array.isArray(v.projects) &&
-    Array.isArray(v.clients) &&
-    typeof v.serverErrors === 'number' &&
-    Array.isArray(v.pending) &&
-    typeof v.countingSince === 'number' &&
-    (v.lastAttemptAt === null || typeof v.lastAttemptAt === 'number') &&
-    (v.lastSentAt === null || typeof v.lastSentAt === 'number')
-  )
 }
 
 /** @param {Client} client */

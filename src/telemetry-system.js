@@ -1,8 +1,26 @@
 import fs from 'node:fs'
 
-/**
- * @typedef {'fly' | 'railway' | 'render' | 'heroku' | 'cloud_run' | 'azure_app_service' | 'aws_ecs' | 'aws' | 'gcp' | 'azure' | 'hetzner' | 'digitalocean' | 'linode' | 'oracle' | 'scaleway' | 'raspberry_pi' | 'unknown'} Host
- */
+export const HOSTS = /** @type {const} */ ([
+  'fly',
+  'railway',
+  'render',
+  'heroku',
+  'cloud_run',
+  'azure_app_service',
+  'aws_ecs',
+  'aws',
+  'gcp',
+  'azure',
+  'hetzner',
+  'digitalocean',
+  'linode',
+  'oracle',
+  'scaleway',
+  'raspberry_pi',
+  'unknown',
+])
+
+/** @typedef {typeof HOSTS[number]} Host */
 
 /**
  * @typedef {object} System

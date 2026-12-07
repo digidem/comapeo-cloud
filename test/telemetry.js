@@ -30,7 +30,7 @@ import {
 } from './test-helpers.js'
 
 /** @import { TestContext } from 'node:test' */
-/** @import { Environment, Envelope } from '../src/telemetry.js' */
+/** @import { Environment, Envelope, State } from '../src/telemetry.js' */
 
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
@@ -871,6 +871,41 @@ test('clients beyond what is stored still make a single other entry', async (t) 
   assert.equal(state.clients.length, 101)
 })
 
+test('a state file with malformed entries is discarded, and a valid one is kept', async (t) => {
+  const fixture = JSON.parse(await fsPromises.readFile(FIXTURE_PATH, 'utf8'))
+  const valid = { ...emptyState('2026-11'), pending: [fixture] }
+  /** @type {Array<[string, unknown]>} */
+  const cases = [
+    ['valid', valid],
+    ['pending null', { ...valid, pending: [null] }],
+    ['pending empty object', { ...valid, pending: [{}] }],
+    [
+      'pending without properties',
+      { ...valid, pending: [{ ...fixture, properties: {} }] },
+    ],
+    ['client null', { ...valid, clients: [null] }],
+    ['client empty object', { ...valid, clients: [{}] }],
+    ['project not a string', { ...valid, projects: [5] }],
+  ]
+  for (const [name, state] of cases) {
+    await t.test(name, async (t) => {
+      const { endpoint, projects, storageDir, start } = await setup(t, {
+        now: NOV_15,
+      })
+      await fsPromises.writeFile(
+        path.join(storageDir, 'telemetry-state.json'),
+        JSON.stringify(state),
+      )
+      const telemetry = await start()
+      telemetry.recordSync(projects[0], 'comapeo-core/8.1.0')
+      await telemetry.send()
+      const lines = endpoint.requests[0]?.lines ?? []
+      assert.equal(lines.at(-1)?.properties.projects_synced_bucket, '1')
+      assert.deepEqual(lines.slice(0, -1), state === valid ? [fixture] : [])
+    })
+  }
+})
+
 test('state is written atomically, with only the expected files', async (t) => {
   const { projects, start, storageDir } = await setup(t, { now: NOV_15 })
   const telemetry = await start()
@@ -1082,7 +1117,10 @@ function assertOnlyKnownFields(envelope) {
   }
 }
 
-/** @param {string} month */
+/**
+ * @param {string} month
+ * @returns {State}
+ */
 function emptyState(month) {
   return {
     version: 1,
