@@ -17,7 +17,7 @@ if [ "${1:-}" = --latest ]; then clients+=$'\n{"core":"latest"}'; fi
 
 # Each client creates its own project, so the server must accept them all
 docker run --detach --name "$server" --publish 127.0.0.1::8080 \
-  --env SERVER_BEARER_TOKEN=ignored --env 'SERVER_NAME=test server' \
+  --env SERVER_BEARER_TOKEN=ignored-but-at-least-32-characters --env 'SERVER_NAME=test server' \
   --env ALLOWED_PROJECTS=100 "$SERVER_IMAGE" >/dev/null
 if ! port=$(docker port "$server" 8080/tcp | head -1) ||
   ! curl --silent --fail --retry 60 --retry-delay 1 --retry-all-errors \

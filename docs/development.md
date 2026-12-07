@@ -8,7 +8,7 @@ You need the Node version in `.nvmrc` and, for the image tests, Docker.
 
 ```sh
 npm ci
-SERVER_BEARER_TOKEN=dev-token npm start
+SERVER_BEARER_TOKEN=dev-token-of-at-least-32-characters npm start
 ```
 
 The server listens on port 8080 and stores its data in `./data`. The environment variables are listed in the [README](../README.md#configuration) and can also be put in a `.env` file. `npm ci` installs a pre-commit hook that runs ESLint and Prettier on staged files.

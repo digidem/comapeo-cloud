@@ -8,7 +8,7 @@ Use the Node version in `.nvmrc`.
 
 - `npm test` runs Prettier, ESLint, the TypeScript check and the tests. Run it before committing; `npm run format` fixes formatting.
 - `node --test test/<file>.js` runs one test file.
-- `SERVER_BEARER_TOKEN=dev-token npm start` runs the server on port 8080, storing data in `./data`.
+- `SERVER_BEARER_TOKEN=dev-token-of-at-least-32-characters npm start` runs the server on port 8080, storing data in `./data`.
 - `docker build --tag comapeo-cloud:ci . && .github/scripts/smoke-test-image.sh comapeo-cloud:ci` builds and smoke-tests the image. Run it after changing the `Dockerfile`, `.dockerignore`, `src/server.js` or production dependencies.
 
 ## Rules

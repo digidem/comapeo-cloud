@@ -20,7 +20,8 @@ const schema = Type.Object({
   }),
   SERVER_BEARER_TOKEN: Type.String({
     description:
-      'Bearer token for accessing the server, can be any random string',
+      'Bearer token for accessing the server, a random string of at least 32 characters',
+    minLength: 32,
   }),
   STORAGE_DIR: Type.String({
     description: 'path to directory where data is stored',
@@ -42,8 +43,20 @@ const schema = Type.Object({
 })
 
 /** @typedef {import('@sinclair/typebox').Static<typeof schema>} Env */
-/** @type {ReturnType<typeof envSchema<Env>>} */
-const config = envSchema({ schema, dotenv: true })
+/** @type {Env} */
+let config
+try {
+  config = envSchema({ schema, dotenv: true })
+} catch (err) {
+  const message = err instanceof Error ? err.message : String(err)
+  console.error(`Invalid configuration: ${message}`)
+  if (message.includes('SERVER_BEARER_TOKEN')) {
+    console.error(
+      'Set SERVER_BEARER_TOKEN to a random string of at least 32 characters, such as the output of `openssl rand -base64 32`.',
+    )
+  }
+  process.exit(1)
+}
 
 const coreStorage = path.join(config.STORAGE_DIR, CORE_DIR_NAME)
 const dbFolder = path.join(config.STORAGE_DIR, DB_DIR_NAME)

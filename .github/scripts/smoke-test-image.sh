@@ -43,7 +43,7 @@ device_id() {
 
 docker run --detach --name "$name" \
 	--publish "$port:8080" \
-	--env SERVER_BEARER_TOKEN=smoke-test \
+	--env SERVER_BEARER_TOKEN=smoke-test-token-of-32-characters \
 	--volume "$volume:/usr/src/app/data" \
 	"$image" >/dev/null
 
