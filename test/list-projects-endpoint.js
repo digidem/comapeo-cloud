@@ -74,3 +74,22 @@ test('listing projects', async (t) => {
     }
   })
 })
+
+test('listing projects when the server has no bearer token', async (t) => {
+  // eslint-disable-next-line no-undefined
+  const server = createTestServer(t, { serverBearerToken: undefined })
+
+  for (const headers of [
+    {},
+    { Authorization: 'Bearer ' },
+    { Authorization: 'Bearer undefined' },
+  ]) {
+    const response = await server.inject({
+      method: 'GET',
+      url: '/projects',
+      headers,
+    })
+    assert.equal(response.statusCode, 401, JSON.stringify(headers))
+    assert.equal(response.json().error.code, 'UNAUTHORIZED')
+  }
+})

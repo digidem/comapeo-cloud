@@ -64,7 +64,7 @@ const HOP_BY_HOP_HEADERS = new Set([
 
 /**
  * @typedef {object} RouteOptions
- * @prop {string} serverBearerToken
+ * @prop {string} [serverBearerToken] Without it, the routes that need it answer 401
  * @prop {string} serverName
  * @prop {undefined | number | string[]} [allowedProjects=1]
  * @prop {number} [syncInactivityTimeoutMs=30000]
@@ -89,6 +89,7 @@ export default async function routes(
    * @param {FastifyRequest} req
    */
   const verifyBearerAuth = (req) => {
+    if (!serverBearerToken) throw errors.noBearerTokenSet()
     if (!isBearerTokenValid(req.headers.authorization, serverBearerToken)) {
       throw errors.invalidBearerToken()
     }

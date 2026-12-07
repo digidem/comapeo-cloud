@@ -18,11 +18,13 @@ const schema = Type.Object({
     description: 'name of the server',
     default: 'CoMapeo Server',
   }),
-  SERVER_BEARER_TOKEN: Type.String({
-    description:
-      'Bearer token for accessing the server, a random string of at least 32 characters',
-    minLength: 32,
-  }),
+  SERVER_BEARER_TOKEN: Type.Optional(
+    Type.String({
+      description:
+        'Bearer token for the HTTP API, a random string of at least 32 characters. Without it the API is turned off',
+      minLength: 32,
+    }),
+  ),
   STORAGE_DIR: Type.String({
     description: 'path to directory where data is stored',
     default: DEFAULT_STORAGE,
@@ -109,6 +111,11 @@ const fastify = createServer(
   },
   { logger: true, trustProxy: true },
 )
+if (!config.SERVER_BEARER_TOKEN) {
+  fastify.log.info(
+    'SERVER_BEARER_TOKEN is not set, so the HTTP API is turned off. Sync and adding projects work without it.',
+  )
+}
 process.on('unhandledRejection', (err) => {
   fastify.log.error({ err }, 'unhandled promise rejection')
 })

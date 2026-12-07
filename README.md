@@ -8,7 +8,7 @@ CoMapeo Cloud is distributed as a Docker image, `ghcr.io/digidem/comapeo-cloud`,
 
 - the container's port 8080 exposed over HTTPS, with websocket support (see [HTTPS and reverse proxies](#https-and-reverse-proxies));
 - persistent storage mounted at `/usr/src/app/data`, or wherever `STORAGE_DIR` points (see [Data and backups](#data-and-backups));
-- `SERVER_BEARER_TOKEN` set to a random secret of at least 32 characters (see [Configuration](#configuration)).
+- if you use the HTTP API, `SERVER_BEARER_TOKEN` set to a random secret of at least 32 characters (see [Configuration](#configuration)).
 
 Use a version tag such as `1.2.3` or `1` in place of `latest`, so that upgrades happen when you choose. [docs/versioning.md](./docs/versioning.md#which-image-tag-to-use) explains the tags.
 
@@ -54,16 +54,16 @@ Change `primary_region` in `fly.toml` first if you want a region nearer your use
 
 The server is configured with environment variables:
 
-| Environment Variable         | Required | Description                                                         | Default Value    |
-| ---------------------------- | -------- | ------------------------------------------------------------------- | ---------------- |
-| `SERVER_BEARER_TOKEN`        | Yes      | Token for authenticating API requests. At least 32 characters       |                  |
-| `PORT`                       | No       | Port on which the server listens                                    | `8080`           |
-| `SERVER_NAME`                | No       | Friendly server name, seen by users when adding the server          | `CoMapeo Server` |
-| `ALLOWED_PROJECTS`           | No       | Number of projects allowed to register with the server              | `1`              |
-| `STORAGE_DIR`                | No       | Path for storing app and project data                               | `$CWD/data`      |
-| `SYNC_INACTIVITY_TIMEOUT_MS` | No       | Close a sync websocket that has received nothing for this long (ms) | `30000`          |
+| Environment Variable         | Required | Description                                                           | Default Value    |
+| ---------------------------- | -------- | --------------------------------------------------------------------- | ---------------- |
+| `SERVER_BEARER_TOKEN`        | No       | Token for the HTTP API, at least 32 characters. Unset, the API is off |                  |
+| `PORT`                       | No       | Port on which the server listens                                      | `8080`           |
+| `SERVER_NAME`                | No       | Friendly server name, seen by users when adding the server            | `CoMapeo Server` |
+| `ALLOWED_PROJECTS`           | No       | Number of projects allowed to register with the server                | `1`              |
+| `STORAGE_DIR`                | No       | Path for storing app and project data                                 | `$CWD/data`      |
+| `SYNC_INACTIVITY_TIMEOUT_MS` | No       | Close a sync websocket that has received nothing for this long (ms)   | `30000`          |
 
-`SERVER_BEARER_TOKEN` protects the HTTP API that reads and writes project data. The server does not start if it is shorter than 32 characters. Generate one with `openssl rand -base64 32`. It is not needed to add a project to the server: anyone who knows the server's address can add one until `ALLOWED_PROJECTS` is reached. Keep that limit as low as you need, and share the address only with the people who should use it.
+`SERVER_BEARER_TOKEN` protects the HTTP API that reads and writes project data. Without it, the routes that need the token answer 401, and syncing and adding projects work as usual. If it is set, it must be at least 32 characters, or the server does not start. Generate one with `openssl rand -base64 32`. It is not needed to add a project to the server: anyone who knows the server's address can add one until `ALLOWED_PROJECTS` is reached. Keep that limit as low as you need, and share the address only with the people who should use it.
 
 ### HTTPS and reverse proxies
 

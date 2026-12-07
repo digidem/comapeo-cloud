@@ -30,6 +30,13 @@ export const badRequestError = (message) =>
 export const invalidBearerToken = () =>
   new HttpError(401, 'UNAUTHORIZED', 'Invalid bearer token')
 
+export const noBearerTokenSet = () =>
+  new HttpError(
+    401,
+    'UNAUTHORIZED',
+    'The server has no bearer token set, so this route is turned off',
+  )
+
 export const projectNotInAllowlist = () =>
   new HttpError(403, 'PROJECT_NOT_IN_ALLOWLIST', 'Project not allowed')
 
