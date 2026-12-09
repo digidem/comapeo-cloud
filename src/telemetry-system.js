@@ -1,22 +1,22 @@
 import fs from 'node:fs'
 
 export const HOSTS = /** @type {const} */ ([
-  'fly',
-  'railway',
-  'render',
-  'heroku',
-  'cloud_run',
-  'azure_app_service',
-  'aws_ecs',
   'aws',
-  'gcp',
+  'aws_ecs',
   'azure',
-  'hetzner',
+  'azure_app_service',
+  'cloud_run',
   'digitalocean',
+  'fly',
+  'gcp',
+  'heroku',
+  'hetzner',
   'linode',
   'oracle',
-  'scaleway',
+  'railway',
   'raspberry_pi',
+  'render',
+  'scaleway',
   'unknown',
 ])
 
@@ -40,16 +40,16 @@ export const HOSTS = /** @type {const} */ ([
  */
 
 const LINUX_DISTRIBUTIONS = new Set([
-  'debian',
-  'ubuntu',
-  'alpine',
-  'rhel',
-  'centos',
-  'rocky',
   'almalinux',
-  'fedora',
+  'alpine',
   'amzn',
   'arch',
+  'centos',
+  'debian',
+  'fedora',
+  'rhel',
+  'rocky',
+  'ubuntu',
 ])
 const OS_VERSION_REGEX = /^[0-9A-Za-z._-]{1,32}$/u
 
