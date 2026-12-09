@@ -4,6 +4,7 @@ import { Value } from '@sinclair/typebox/value'
 import crypto from 'node:crypto'
 import fsPromises from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { HOSTS, detectSystem } from './telemetry-system.js'
 
@@ -74,7 +75,11 @@ const ReportPropertiesSchema = Type.Object({
     Type.Literal('other'),
   ]),
   libc: Type.Union([Type.String(), Type.Null()]),
-  distribution: Type.Union([Type.Literal('docker'), Type.Literal('npm')]),
+  distribution: Type.Union([
+    Type.Literal('docker'),
+    Type.Literal('npm'),
+    Type.Literal('source'),
+  ]),
   host: Type.Union(HOSTS.map((host) => Type.Literal(host))),
   kubernetes: Type.Boolean(),
   project_count: Type.Number(),
@@ -132,7 +137,7 @@ const IngestResultSchema = Type.Object({
  * @prop {string} os
  * @prop {string | null} osVersion
  * @prop {string | null} libc
- * @prop {'docker' | 'npm'} distribution
+ * @prop {'docker' | 'npm' | 'source'} distribution
  * @prop {Host} host
  * @prop {boolean} kubernetes
  * @prop {boolean} allowedProjectsSet
@@ -196,18 +201,31 @@ export function addTelemetry(fastify, options) {
  *
  * @param {Pick<NodeJS.Process, 'env' | 'arch' | 'platform' | 'versions'>} proc
  * @param {{ cloudVersion: string, coreVersion: string, allowedProjectsSet: boolean, syncTimeoutSet: boolean }} options
- * @param {Pick<SystemSources, 'readFile' | 'glibcVersion'>} [sources] for tests
+ * @param {Pick<SystemSources, 'readFile' | 'glibcVersion'> & { modulePath?: string }} [sources] for tests
  * @returns {Environment}
  */
-export function readEnvironment(proc, options, sources) {
+export function readEnvironment(
+  proc,
+  options,
+  { modulePath = fileURLToPath(import.meta.url), ...sources } = {},
+) {
   return {
     ...options,
     ...detectSystem({ platform: proc.platform, env: proc.env, ...sources }),
     nodeVersion: proc.versions.node,
     arch: proc.arch,
-    distribution:
-      proc.env.COMAPEO_CLOUD_DISTRIBUTION === 'docker' ? 'docker' : 'npm',
+    distribution: distributionOf(proc.env, modulePath),
   }
+}
+
+/**
+ * @param {Record<string, string | undefined>} env
+ * @param {string} modulePath
+ */
+function distributionOf(env, modulePath) {
+  if (env.COMAPEO_CLOUD_DISTRIBUTION === 'docker') return 'docker'
+  // npm and npx always install into node_modules, a checkout never does
+  return modulePath.split(path.sep).includes('node_modules') ? 'npm' : 'source'
 }
 
 export class Telemetry {

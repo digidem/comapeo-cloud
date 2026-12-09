@@ -693,6 +693,32 @@ test('readEnvironment combines detection with versions and distribution', () => 
   })
 })
 
+test('readEnvironment tells the Docker image, npm and a source checkout apart', () => {
+  const installed = path.join('srv', 'node_modules', '@comapeo', 'cloud')
+  const checkout = path.join('home', 'dev', 'comapeo-cloud')
+  for (const [env, dir, expected] of /** @type {const} */ ([
+    [{ COMAPEO_CLOUD_DISTRIBUTION: 'docker' }, checkout, 'docker'],
+    [{}, installed, 'npm'],
+    [{}, checkout, 'source'],
+  ])) {
+    const { distribution } = readEnvironment(
+      { env, arch: 'x64', platform: 'linux', versions: process.versions },
+      {
+        cloudVersion: '1.0.0',
+        coreVersion: '8.1.0',
+        allowedProjectsSet: false,
+        syncTimeoutSet: false,
+      },
+      {
+        readFile: fakeFiles({}),
+        glibcVersion,
+        modulePath: path.join(dir, 'src', 'telemetry.js'),
+      },
+    )
+    assert.equal(distribution, expected)
+  }
+})
+
 test('rollover with a failing endpoint keeps the previous month until it is accepted', async (t) => {
   let fail = true
   const { endpoint, projects, start } = await setup(t, {
