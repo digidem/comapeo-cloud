@@ -1,0 +1,54 @@
+{
+  "event_id": "c0c50f04-197f-85d2-9eaa-554a6f87bdce",
+  "stream": "server",
+  "event_name": "server_report",
+  "subject_id": "6f1c4b0e-8d2a-4c3e-9b7f-1a2b3c4d5e6f",
+  "subject_period": null,
+  "session_id": null,
+  "timestamp": 1795003200000,
+  "schema_version": 2,
+  "context": {
+    "app_id": "comapeo-cloud",
+    "app_name": "comapeo-cloud",
+    "app_version": "1.0.0",
+    "build_version": null,
+    "platform": "server",
+    "environment": "production",
+    "os": "debian",
+    "os_version": "12",
+    "app_locale": null,
+    "device_locales": null,
+    "country": null
+  },
+  "properties": {
+    "report_month": "2026-11",
+    "core_version": "8.1.0",
+    "node_version": "24.22.3",
+    "arch": "x64",
+    "libc": "glibc 2.36",
+    "distribution": "docker",
+    "host": "fly",
+    "kubernetes": false,
+    "project_count": 2,
+    "projects_synced_bucket": "2to5",
+    "clients": [
+      {
+        "core_version": "8.1.0",
+        "app_name": "CoMapeo-Mobile",
+        "app_version": "15.0.0",
+        "platform": "android",
+        "projects_bucket": "2to5"
+      },
+      {
+        "core_version": "7.4.0",
+        "app_name": null,
+        "app_version": null,
+        "platform": null,
+        "projects_bucket": "1"
+      }
+    ],
+    "allowed_projects_set": true,
+    "sync_timeout_set": false,
+    "server_errors_bucket": "1to10"
+  }
+}

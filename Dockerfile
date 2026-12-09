@@ -15,6 +15,7 @@ LABEL org.opencontainers.image.source="https://github.com/digidem/comapeo-cloud"
 
 ENV NODE_ENV=production
 ENV PORT=8080
+ENV COMAPEO_CLOUD_DISTRIBUTION=docker
 
 # The server doesn't need a package manager at runtime
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \

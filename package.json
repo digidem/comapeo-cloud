@@ -14,6 +14,9 @@
     "types": "./dist/app.d.ts",
     "import": "./src/app.js"
   },
+  "bin": {
+    "comapeo-cloud": "src/server.js"
+  },
   "scripts": {
     "start": "node src/server.js",
     "build:clean": "rm -rf dist",

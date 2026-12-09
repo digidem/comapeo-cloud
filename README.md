@@ -50,6 +50,16 @@ Change `primary_region` in `fly.toml` first if you want a region nearer your use
 > [!WARNING]
 > `flyctl apps destroy <your-app-name>` deletes the app and, permanently, its data. Projects that added the server will no longer be able to sync with it.
 
+### Running from npm
+
+The Docker image is the usual way to run the server, but it can also run straight from npm with the Node.js version in [`.nvmrc`](./.nvmrc):
+
+```sh
+SERVER_BEARER_TOKEN=<your-secret-token> npx @comapeo/cloud
+```
+
+This runs the same server as the image, configured the same way. It stores data in `data` in the current directory unless `STORAGE_DIR` is set, and listens on port 8080 without HTTPS, so it still needs a reverse proxy (see [HTTPS and reverse proxies](#https-and-reverse-proxies)).
+
 ### Configuration
 
 The server is configured with environment variables:
@@ -62,8 +72,13 @@ The server is configured with environment variables:
 | `ALLOWED_PROJECTS`           | No       | Number of projects allowed to register with the server              | `1`              |
 | `STORAGE_DIR`                | No       | Path for storing app and project data                               | `$CWD/data`      |
 | `SYNC_INACTIVITY_TIMEOUT_MS` | No       | Close a sync websocket that has received nothing for this long (ms) | `30000`          |
+| `TELEMETRY`                  | No       | Send an anonymous daily report to Awana Digital, `true` or `false`  | `true`           |
 
 `SERVER_BEARER_TOKEN` protects the HTTP API that reads and writes project data. It is not needed to add a project to the server: anyone who knows the server's address can add one until `ALLOWED_PROJECTS` is reached. Keep that limit as low as you need, and share the address only with the people who should use it.
+
+### Telemetry
+
+The server sends Awana Digital a short anonymous report once a day: its version, what it runs on (operating system and hosting service), the versions of the apps that sync with it, how many projects it holds, and roughly how much it is used. It contains no names, addresses, project IDs or project data. [docs/telemetry.md](./docs/telemetry.md) lists every field. Set `TELEMETRY=false` to turn it off.
 
 ### HTTPS and reverse proxies
 
