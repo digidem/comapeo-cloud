@@ -1113,7 +1113,7 @@ function assertOnlyKnownFields(envelope) {
     'os',
     'os_version',
     'app_locale',
-    'device_locales',
+    'device_locale',
     'country',
   ])
   assert.deepEqual(Object.keys(envelope.properties), [

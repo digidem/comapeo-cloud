@@ -594,7 +594,7 @@ export function buildEnvelope({
       os: environment.os,
       os_version: environment.osVersion,
       app_locale: null,
-      device_locales: null,
+      device_locale: null,
       country: null,
     },
     properties,
