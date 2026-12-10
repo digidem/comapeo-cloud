@@ -17,7 +17,7 @@
     "os": "debian",
     "os_version": "12",
     "app_locale": null,
-    "device_locales": null,
+    "device_locale": null,
     "country": null
   },
   "properties": {

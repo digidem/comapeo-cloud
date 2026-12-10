@@ -74,7 +74,7 @@ The report is printed in the server log each time it is sent, so you can see exa
     "os": "debian",
     "os_version": "12",
     "app_locale": null,
-    "device_locales": null,
+    "device_locale": null,
     "country": null
   },
   "properties": {
