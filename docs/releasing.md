@@ -30,7 +30,7 @@ Optic fills the draft release with a list of pull request titles, which does not
 - what they will notice;
 - anything deprecated, as [versioning.md](./versioning.md#deprecations) describes.
 
-The material comes from the "Notes for deployers" section of each pull request in the release. After prereleases, the generated list may only reach back to the last one; the deployer section should cover everything since the last stable release. Delete lines from the generated list that are noise, such as the previous release's own pull request.
+The material comes from the "Notes for deployers" section of each pull request in the release. After prereleases, the generated list may only reach back to the last one; the deployer section should cover everything since the last stable release. Earlier release pull requests are left out of the list by [`.github/release.yml`](../.github/release.yml); delete any other lines that are noise, and the "New Contributors" section when it names only bots.
 
 For a major release, or one with a lot to explain, draft the notes in `docs/release-notes/<version>.md` in an ordinary pull request first, so that they can be reviewed. [release-notes/1.0.0.md](./release-notes/1.0.0.md) is an example.
 
@@ -47,7 +47,7 @@ Before approving, check that:
 - the run is for a pull request opened by `optic-release-automation[bot]` and merged into `main`, and you were expecting it;
 - the version is the one intended, matches [versioning.md](./versioning.md), and for a prerelease ends in `-next.N`;
 - the release pull request changed only `package.json` and `package-lock.json`;
-- the draft release has notes for deployers.
+- the draft release has notes for deployers, and its generated list has no noise left in it.
 
 The job itself checks that the image was tested, and stops if not: that the merge commit has the same files as the pull request's head, that `ci.yml` attested the candidate image for this pull request, and that the run which did so was on the head commit and passed with `e2e (fly)`. To run the image checks yourself, with `gh` and Docker logged in:
 

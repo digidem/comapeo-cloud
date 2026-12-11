@@ -1,0 +1,5 @@
+# Read by GitHub's release-notes generator, which optic uses for the draft release
+changelog:
+  exclude:
+    authors:
+      - optic-release-automation[bot]
