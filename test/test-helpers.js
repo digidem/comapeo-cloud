@@ -253,7 +253,7 @@ export function generateAlerts(
  */
 export async function generatePreset(project) {
   await project.$importCategories({
-    filePath: fileURLToPath(import.meta.resolve('@mapeo/default-config')),
+    filePath: fileURLToPath(import.meta.resolve('@comapeo/default-categories')),
   })
 
   const presets = await project.preset.getMany()

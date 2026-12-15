@@ -47,9 +47,9 @@
   },
   "homepage": "https://github.com/digidem/comapeo-cloud#readme",
   "devDependencies": {
+    "@comapeo/default-categories": "^1.1.2",
     "@eslint/js": "^10.0.1",
     "@garbee/iso8601": "^1.0.3",
-    "@mapeo/default-config": "^6.0.0",
     "@mapeo/mock-data": "^5.0.0",
     "@trivago/prettier-plugin-sort-imports": "^6.0.3",
     "@types/node": "^24.19.4",
