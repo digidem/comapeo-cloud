@@ -4,15 +4,16 @@
   "description": "self-hosted cloud server for CoMapeo",
   "type": "module",
   "files": [
-    "Dockerfile",
-    "fly.toml",
     "src/**/*.js",
     "src/static/",
     "dist/**/*.d.ts"
   ],
   "exports": {
-    "types": "./dist/app.d.ts",
-    "import": "./src/app.js"
+    ".": {
+      "types": "./dist/app.d.ts",
+      "default": "./src/app.js"
+    },
+    "./package.json": "./package.json"
   },
   "bin": {
     "comapeo-cloud": "src/server.js"
