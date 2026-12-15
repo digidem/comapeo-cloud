@@ -86,11 +86,9 @@ test('fetch presetRef in observation', async (t) => {
 
   const presets = await generatePreset(project)
 
-  // Get a preset for the observation without any fields in it
-  const observationPreset = presets.filter(
-    ({ geometry, fieldRefs }) =>
-      !fieldRefs?.length && geometry.length === 1 && geometry[0] === 'point',
-  )[0]
+  const observationPreset = presets.find(({ geometry }) =>
+    geometry.includes('point'),
+  )
 
   assert(observationPreset)
 
@@ -138,10 +136,15 @@ test('fetch presetRef in observation', async (t) => {
 
   // The ref fields won't match so lets ignore them
   const {
-    data: { iconRef: _, ...fetchedPreset },
+    data: { iconRef: _, fieldRefs: _4, ...fetchedPreset },
   } = await presetResponse.json()
 
-  const { forks: _2, iconRef: _3, ...expectedPreset } = observationPreset
+  const {
+    forks: _2,
+    iconRef: _3,
+    fieldRefs: _5,
+    ...expectedPreset
+  } = observationPreset
 
   assert.deepEqual(fetchedPreset, expectedPreset, 'fetched preset matches')
 })
@@ -165,11 +168,7 @@ test('fetch presetRef in track', async (t) => {
 
   const presets = await generatePreset(project)
 
-  // Get a preset for the observation without any fields in it
-  const trackPreset = presets.filter(
-    ({ geometry, fieldRefs }) =>
-      !fieldRefs?.length && geometry.length === 1 && geometry[0] === 'line',
-  )[0]
+  const trackPreset = presets.find(({ geometry }) => geometry.includes('line'))
 
   assert(trackPreset)
 
@@ -217,10 +216,15 @@ test('fetch presetRef in track', async (t) => {
 
   // The ref fields won't match so lets ignore them
   const {
-    data: { iconRef: _, ...fetchedPreset },
+    data: { iconRef: _, fieldRefs: _4, ...fetchedPreset },
   } = await presetResponse.json()
 
-  const { forks: _2, iconRef: _3, ...expectedPreset } = trackPreset
+  const {
+    forks: _2,
+    iconRef: _3,
+    fieldRefs: _5,
+    ...expectedPreset
+  } = trackPreset
 
   assert.deepEqual(
     fetchedPreset,
